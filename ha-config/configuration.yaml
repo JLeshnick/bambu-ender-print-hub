@@ -1,0 +1,235 @@
+
+# Loads default set of integrations. Do not remove.
+default_config:
+
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+recorder:
+  purge_keep_days: 120
+  auto_purge: true
+  commit_interval: 60
+  exclude:
+    domains:
+      - image
+    entities:
+      - sensor.x2d_print_log_stats
+      - sensor.spoolman_inventory_stats
+      - sensor.bambu_print_queue
+    entity_globs:
+      - sensor.*_wi_fi_signal
+      - sensor.*_remaining_time
+      - sensor.*_start_time
+      - sensor.*_end_time
+      - sensor.*_gcode_file*
+
+command_line:
+  - sensor:
+      name: X2D Print Log Stats
+      unique_id: x2d_print_log_stats
+      command: "python3 /config/stack_stats.py prints"
+      scan_interval: 60
+      unit_of_measurement: "prints"
+      icon: mdi:printer-3d
+      value_template: "{{ value_json.total_prints | default(0) }}"
+      json_attributes:
+        - success_count
+        - failed_count
+        - cancelled_count
+        - success_rate
+        - total_grams
+        - total_lbs
+        - total_cost
+        - avg_cost
+        - total_hours
+        - avg_duration
+        - longest_duration
+        - prints_today
+        - prints_7d
+        - last_print
+        - last_status
+        - last_duration
+        - last_date
+        - latest_snapshot
+        - recent_prints
+        - nozzle_usage
+        - daily_history
+        - material_stats
+        - filament_stats
+        - duration_buckets
+  - sensor:
+      name: Spoolman Inventory Stats
+      unique_id: spoolman_inventory_stats
+      command: "python3 /config/stack_stats.py spoolman"
+      scan_interval: 60
+      unit_of_measurement: "spools"
+      icon: mdi:chart-donut
+      value_template: "{{ value_json.active_spools | default(0) }}"
+      json_attributes:
+        - total_remaining_g
+        - total_remaining_lbs
+        - low_spool_count
+        - low_spools
+        - low_spool_sig
+        - tray_pcts
+        - tray_slots
+        - spools
+  - sensor:
+      name: Stack Backup Status
+      unique_id: stack_backup_status
+      command: "python3 /config/stack_stats.py backup"
+      scan_interval: 180
+      icon: mdi:cloud-check-outline
+      value_template: "{{ value_json.state | default('Unknown') }}"
+      json_attributes:
+        - last_run
+        - last_run_local
+        - age_hours
+        - db_size_mb
+        - config_size_kb
+        - disk_used_gb
+        - disk_avail_gb
+        - disk_use_pct
+        - gdrive_ok
+        - gdrive_error
+        - vault_ok
+        - vault_error
+        - spoolman_ok
+
+  - sensor:
+      name: Bambu Print Queue
+      unique_id: bambu_print_queue
+      command: "python3 /config/queue_manager.py status"
+      scan_interval: 30
+      unit_of_measurement: "jobs"
+      icon: mdi:tray-full
+      value_template: "{{ value_json.queued_count | default(0) }}"
+      json_attributes:
+        - total_count
+        - next_job
+        - updated_ms
+  - sensor:
+      name: Bambu Stack Version
+      unique_id: bambu_stack_version
+      command: >-
+        cat /config/www/stack_version.json 2>/dev/null || echo '{"version":"unknown","branch":"unknown","dirty":false}'
+      scan_interval: 30
+      icon: mdi:tag-outline
+      value_template: "{{ value_json.version | default('unknown') }} ({{ value_json.branch | default('unknown') }})"
+      json_attributes:
+        - version
+        - branch
+        - commit
+        - dirty
+        - deployed_at
+        - deployed_by
+        - deploy_tag
+        - last_master_tag
+        - js_version
+        - verify_status
+        - branches
+
+shell_command:
+  manage_print_queue: >-
+    python3 /config/queue_manager.py "{{ action | default('status') }}" "{{ (payload | default("{}") | string) | replace('\\', '\\\\') | replace('"', '\\"') }}"
+  mark_print_start: "python3 /config/log_print.py start"
+  log_print: "python3 /config/log_print.py {{ status | regex_replace('[^A-Za-z]', '') }}"
+  reconcile_x2d_prints: "python3 /config/log_print.py reconcile"
+  check_filament_mismatch: "python3 /config/check_filament_mismatch.py"
+  trigger_stack_backup: "date -u +%s > /config/.trigger_backup"
+  trigger_stack_deploy: >-
+    python3 -c "import pathlib, sys; pathlib.Path('/config/.trigger_deploy').write_text(sys.argv[1].strip() + '\n')" "{{ (ref | default('master') | string) | replace('\\', '\\\\') | replace('"', '\\"') }}"
+  # 11E: remote triage (chamber frame + HMS decode) & durable pause log. Fixed, quoted
+  # argv only (kind is an automation-supplied literal), so no Jinja/shell quoting hazards.
+  remote_triage_alert: "python3 /config/remote_triage.py alert {{ kind | default('error') | regex_replace('[^a-z_]', '') }}"
+  log_print_pause: "python3 /config/remote_triage.py pause"
+  log_print_resume: "python3 /config/remote_triage.py resume"
+  ender_log_start: "python3 /config/log_ender_print.py start"
+  ender_log_print: "python3 /config/log_ender_print.py log --status {{ status | default('Success') | regex_replace('[^A-Za-z]', '') }}"
+  ender_log_pause: "python3 /config/log_ender_print.py pause"
+  ender_log_resume: "python3 /config/log_ender_print.py resume"
+  ender_reconcile: "python3 /config/log_ender_print.py reconcile"
+  ender_alert: >-
+    python3 /config/log_ender_print.py alert --title "{{ (title | string) | replace('\\', '\\\\') | replace('"', '\\"') }}" --body "{{ (body | string) | replace('\\', '\\\\') | replace('"', '\\"') }}" --level "{{ (level | default('warning') | string) | regex_replace('[^a-z]', '') }}"
+  notify_discord_urgent: >-
+    python3 /config/notify_discord.py --urgent "{{ (title | string) | replace('\\', '\\\\') | replace('"', '\\"') }}" "{{ (message | string) | replace('\\', '\\\\') | replace('"', '\\"') }}" "{{ (level | default("error") | string) | replace('\\', '\\\\') | replace('"', '\\"') }}"
+  notify_discord_alert: >-
+    python3 /config/notify_discord.py --alert "{{ (title | string) | replace('\\', '\\\\') | replace('"', '\\"') }}" "{{ (message | string) | replace('\\', '\\\\') | replace('"', '\\"') }}" "{{ (level | default("warning") | string) | replace('\\', '\\\\') | replace('"', '\\"') }}"
+
+homeassistant:
+  media_dirs:
+    timelapses: /media/timelapses
+    snapshots: /config/www/snapshots
+
+input_boolean:
+  # 11E.2: server-persisted "part still on the bed" interlock (see automations x2d_bed_occupied_*)
+  x2d_bed_occupied:
+    name: X2D Part On Bed
+    icon: mdi:printer-3d-nozzle-heat-outline
+
+input_select:
+  x2d_left_nozzle:
+    name: X2D Installed Left Nozzle
+    icon: mdi:printer-3d-nozzle
+    options:
+      - "0.4mm Hardened #1"
+      - "0.4mm Hardened #2"
+      - "0.4mm Hardened #3"
+      - "0.2mm Stainless"
+      - "0.2mm Hardened"
+      - "0.6mm Hardened"
+      - "0.8mm Hardened"
+      - "None / Empty"
+  x2d_right_nozzle:
+    name: X2D Installed Right Nozzle
+    icon: mdi:printer-3d-nozzle-outline
+    options:
+      - "0.4mm Hardened #2"
+      - "0.4mm Hardened #1"
+      - "0.4mm Hardened #3"
+      - "0.2mm Stainless"
+      - "0.2mm Hardened"
+      - "0.6mm Hardened"
+      - "0.8mm Hardened"
+      - "None / Empty"
+
+template:
+  - binary_sensor:
+      - name: X2D Nozzle Size Mismatch
+        unique_id: x2d_nozzle_size_mismatch
+        device_class: problem
+        icon: mdi:alert-outline
+        state: >
+          {% set l_hw = states('sensor.x2d_00m00a000000000_left_nozzle_size') | string %}
+          {% set r_hw = states('sensor.x2d_00m00a000000000_right_nozzle_size') | string %}
+          {% set l_sel = states('input_select.x2d_left_nozzle') | string %}
+          {% set r_sel = states('input_select.x2d_right_nozzle') | string %}
+          {% set l_bad = l_hw not in ['unknown', 'unavailable', ''] and l_sel != 'None / Empty' and (l_hw ~ 'mm') not in l_sel %}
+          {% set r_bad = r_hw not in ['unknown', 'unavailable', ''] and r_sel != 'None / Empty' and (r_hw ~ 'mm') not in r_sel %}
+          {{ l_bad or r_bad }}
+        attributes:
+          detail: >
+            {% set msgs = [] %}
+            {% set l_hw = states('sensor.x2d_00m00a000000000_left_nozzle_size') | string %}
+            {% set r_hw = states('sensor.x2d_00m00a000000000_right_nozzle_size') | string %}
+            {% set l_sel = states('input_select.x2d_left_nozzle') | string %}
+            {% set r_sel = states('input_select.x2d_right_nozzle') | string %}
+            {% if l_hw not in ['unknown', 'unavailable', ''] and l_sel != 'None / Empty' and (l_hw ~ 'mm') not in l_sel %}
+              {% set msgs = msgs + ['Left reports ' ~ l_hw ~ 'mm (HA set to ' ~ l_sel ~ ')'] %}
+            {% endif %}
+            {% if r_hw not in ['unknown', 'unavailable', ''] and r_sel != 'None / Empty' and (r_hw ~ 'mm') not in r_sel %}
+              {% set msgs = msgs + ['Right reports ' ~ r_hw ~ 'mm (HA set to ' ~ r_sel ~ ')'] %}
+            {% endif %}
+            {{ msgs | join(' | ') if msgs else 'Matched' }}
+
+input_text:
+  low_spool_last_alert_sig:
+    name: Low Spool Last Alert Signature
+    max: 64
+    icon: mdi:bell-check-outline

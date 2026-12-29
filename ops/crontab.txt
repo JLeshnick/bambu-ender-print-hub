@@ -1,0 +1,17 @@
+# Bambu 3D Print Stack — Pi host crontab (installed automatically by deploy.sh)
+# Manual install: crontab ~/3dprint-stack/ops/crontab.txt
+
+# Nightly diagnostic log archival (7d raw gzip, 30d error digests & telemetry)
+25 5 * * * /usr/bin/python3 $HOME/3dprint-stack/scripts/archive_diagnostics.py >> $HOME/3dprint-stack/logs/archive.log 2>&1
+
+# Nightly zero-downtime SQLite + config backup (off-site too when BACKUP_REMOTE is set) (after HA ~4:50 AM auto-backup)
+30 5 * * * $HOME/3dprint-stack/backup-3dprints.sh >> $HOME/3dprint-stack/backups/backup.log 2>&1
+
+# Lightweight Pi health telemetry collector (~80ms, 0 MB resident)
+* * * * * /usr/bin/python3 $HOME/3dprint-stack/scripts/collect_pi_health.py >/dev/null 2>&1
+# Harvest finished .mp4 timelapses out of HA /config cache into files/timelapses (keeps 15s HA sensor fast)
+*/2 * * * * /usr/bin/flock -n /tmp/harvest-timelapses.lock /usr/bin/python3 $HOME/3dprint-stack/ha-config/stack_stats.py harvest >/dev/null 2>&1
+# Monthly restore test of the off-site backup (does nothing when BACKUP_REMOTE is blank)
+15 6 1 * * $HOME/3dprint-stack/ops/restore-test.sh --from-drive --notify >> $HOME/3dprint-stack/logs/restore-drill.log 2>&1
+# Outside-HA HTTP watchdog (alerts Discord after 5 consecutive failures; flushes outbox)
+* * * * * /usr/bin/flock -n /tmp/outside-watchdog.lock /usr/bin/python3 $HOME/3dprint-stack/scripts/outside_watchdog.py >> $HOME/3dprint-stack/logs/watchdog.log 2>&1

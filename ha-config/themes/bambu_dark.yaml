@@ -1,0 +1,482 @@
+Bambu Studio:
+  card-mod-theme: "Bambu Studio"
+  card-mod-card: |
+    ha-card {
+      border-radius: 4px !important;
+      border: 1px solid var(--ha-card-border-color, rgba(255, 255, 255, 0.08)) !important;
+      box-shadow: none !important;
+      background: var(--ha-card-background, var(--card-background-color)) !important;
+    }
+    ha-card .card-header {
+      font-size: 13px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.02em !important;
+      padding: 10px 14px 6px !important;
+      line-height: 1.3 !important;
+      color: var(--primary-text-color) !important;
+      border-bottom: 1px solid var(--divider-color) !important;
+    }
+    ha-card .card-content {
+      padding: 10px 14px !important;
+    }
+    hui-entities-card .card-content {
+      padding: 6px 14px 10px !important;
+    }
+    hui-entities-card #states > * {
+      margin: 2px 0 !important;
+    }
+    hui-generic-entity-row {
+      min-height: 32px !important;
+      font-size: 13px !important;
+    }
+    ha-markdown {
+      font-size: 12.5px !important;
+      line-height: 1.45 !important;
+      font-variant-numeric: tabular-nums !important;
+    }
+    ha-markdown table {
+      width: 100% !important;
+      border-collapse: collapse !important;
+      margin: 2px 0 6px !important;
+    }
+    ha-markdown th {
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      text-transform: uppercase !important;
+      letter-spacing: 0.04em !important;
+      color: var(--secondary-text-color) !important;
+      border-bottom: 1px solid var(--divider-color) !important;
+      padding: 5px 8px !important;
+    }
+    ha-markdown td {
+      border-bottom: 1px solid var(--divider-color) !important;
+      padding: 5px 8px !important;
+      color: var(--primary-text-color) !important;
+    }
+    ha-markdown tr:last-child td {
+      border-bottom: none !important;
+    }
+    ha-button, mwc-button, ha-chip, .chip, ha-select, ha-control-button {
+      border-radius: 4px !important;
+      --ha-button-border-radius: 4px !important;
+      --control-border-radius: 4px !important;
+    }
+  card-mod-root: |
+    hui-heading-card {
+      --ha-heading-card-title-font-size: 13px !important;
+      --ha-heading-card-title-font-weight: 600 !important;
+      --ha-heading-card-title-color: var(--secondary-text-color) !important;
+    }
+    ha-tab-group {
+      --ha-tab-group-tab-height: 44px;
+      --ha-tab-padding-start: 11px;
+      --ha-tab-padding-end: 11px;
+      --ha-tab-track-color: transparent;
+      --ha-tab-indicator-color: var(--primary-color, #00AE42);
+    }
+    ha-tab-group-tab.icon-and-title {
+      font-size: 12px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.02em !important;
+      color: var(--secondary-text-color) !important;
+      white-space: nowrap !important;
+    }
+    ha-tab-group-tab.icon-and-title ha-icon {
+      --mdc-icon-size: 17px !important;
+      margin-inline-end: 6px !important;
+      opacity: 0.86;
+    }
+    ha-tab-group-tab.icon-and-title[active] {
+      color: var(--bh-accent-text, #00AE42) !important;
+    }
+    ha-tab-group-tab.icon-and-title[active] ha-icon {
+      color: var(--primary-color, #00AE42) !important;
+      opacity: 1;
+    }
+    ha-tab-group-tab.icon-and-title:hover {
+      color: var(--primary-text-color) !important;
+    }
+  modes:
+    dark:
+      # Core brand accents (reserved for active / running states)
+      primary-color: "#00AE42"
+      accent-color: "#00C84D"
+      dark-primary-color: "#008A34"
+      light-primary-color: "#33C46A"
+
+      # Crisp industrial dark surfaces
+      primary-background-color: "#0E1013"
+      secondary-background-color: "#14171C"
+      card-background-color: "#15181D"
+      ha-card-background: "#15181D"
+      ha-card-border-color: "rgba(255, 255, 255, 0.08)"
+      ha-card-border-width: "1px"
+      ha-card-box-shadow: "none"
+      ha-card-header-font-size: "13px"
+
+      # Sharp 4px engineering geometry
+      ha-card-border-radius: "4px"
+      ha-button-border-radius: "4px"
+      ha-chip-border-radius: "4px"
+      ha-dialog-border-radius: "6px"
+      ha-bar-border-radius: "2px"
+      control-border-radius: "4px"
+      control-button-border-radius: "4px"
+      tile-border-radius: "4px"
+      mdc-shape-small: "4px"
+      mdc-shape-medium: "4px"
+      mdc-shape-large: "4px"
+      ha-border-radius-sm: "3px"
+      ha-border-radius-md: "4px"
+      ha-border-radius-lg: "4px"
+      ha-border-radius-xl: "6px"
+      ha-border-radius-pill: "4px"
+      ha-section-grid-gap: "8px"
+      ha-view-sections-column-gap: "12px"
+      ha-view-sections-row-gap: "12px"
+      ha-view-sections-column-max-width: "640px"
+
+      # Navigation & header chrome
+      sidebar-background-color: "#0B0D10"
+      sidebar-selected-background-color: "rgba(0, 174, 66, 0.14)"
+      sidebar-selected-icon-color: "#00AE42"
+      sidebar-selected-text-color: "#F3F5F7"
+      sidebar-icon-color: "#848C98"
+      sidebar-text-color: "#BFC7D1"
+      app-header-background-color: "#0E1013"
+      app-header-text-color: "#F3F5F7"
+      app-header-border-bottom: "1px solid rgba(255, 255, 255, 0.08)"
+
+      # Typography & dividers
+      primary-text-color: "#EEF2F6"
+      secondary-text-color: "#8B939F"
+      disabled-text-color: "#525963"
+      divider-color: "rgba(255, 255, 255, 0.08)"
+
+      # Controls & inputs
+      state-active-color: "#00AE42"
+      state-icon-color: "#939CA8"
+      state-icon-active-color: "#00AE42"
+      switch-checked-button-color: "#00AE42"
+      switch-checked-track-color: "rgba(0, 174, 66, 0.40)"
+      input-fill-color: "#1B1F26"
+      input-outlined-idle-border-color: "rgba(255, 255, 255, 0.12)"
+      input-outlined-hover-border-color: "rgba(255, 255, 255, 0.24)"
+
+      # Semantic status
+      success-color: "#00AE42"
+      warning-color: "#E5A00D"
+      error-color: "#E05252"
+      info-color: "#3B82F6"
+
+      # Bambu Hub custom card tokens (Dark)
+      bh-accent-text: "#36E875"
+      bh-surface-0: "#0E1013"
+      bh-surface-1: "#15181D"
+      bh-surface-2: "#12151A"
+      bh-border: "rgba(255, 255, 255, 0.08)"
+      bh-border-strong: "rgba(255, 255, 255, 0.18)"
+      bh-text: "#EEF2F6"
+      bh-text-muted: "#9AA3B0"
+      bh-text-subtle: "#7D8694"
+      bh-accent-fg: "#36E875"
+      bh-accent-bg: "rgba(0, 174, 66, 0.14)"
+      bh-accent-bd: "rgba(0, 174, 66, 0.42)"
+      bh-info-fg: "#93C5FD"
+      bh-info-bg: "rgba(59, 130, 246, 0.14)"
+      bh-info-bd: "rgba(59, 130, 246, 0.38)"
+      bh-warn-fg: "#FBBF24"
+      bh-warn-bg: "rgba(229, 160, 13, 0.14)"
+      bh-warn-bd: "rgba(229, 160, 13, 0.38)"
+      bh-err-fg: "#F87171"
+      bh-err-bg: "rgba(224, 82, 82, 0.14)"
+      bh-err-bd: "rgba(224, 82, 82, 0.42)"
+      bh-lane-bg: "rgba(255, 255, 255, 0.035)"
+      bh-lane-border: "rgba(255, 255, 255, 0.16)"
+      bh-grid-line: "rgba(255, 255, 255, 0.06)"
+      bh-axis-line: "rgba(255, 255, 255, 0.04)"
+      bh-tooltip-bg: "rgba(14, 16, 19, 0.96)"
+      bh-tooltip-shadow: "0 6px 18px rgba(0, 0, 0, 0.55)"
+      bh-hover-bg: "rgba(255, 255, 255, 0.05)"
+      bh-swatch-border: "rgba(255, 255, 255, 0.25)"
+      bh-row-border: "rgba(255, 255, 255, 0.06)"
+      bh-fs-xs: "11px"
+      bh-fs-sm: "12px"
+      bh-fs-md: "14px"
+      bh-fs-lg: "16px"
+      bh-fs-xl: "20px"
+
+    light:
+      # Core brand accents
+      primary-color: "#008A34"
+      accent-color: "#00AE42"
+      dark-primary-color: "#007A2E"
+      light-primary-color: "#22C55E"
+
+      # Crisp industrial light surfaces
+      primary-background-color: "#EEF2F6"
+      secondary-background-color: "#E4E9F0"
+      card-background-color: "#FFFFFF"
+      ha-card-background: "#FFFFFF"
+      ha-card-border-color: "rgba(15, 23, 42, 0.15)"
+      ha-card-border-width: "1px"
+      ha-card-box-shadow: "0 1px 2px rgba(15, 23, 42, 0.04)"
+      ha-card-header-font-size: "13px"
+
+      # Sharp 4px engineering geometry
+      ha-card-border-radius: "4px"
+      ha-button-border-radius: "4px"
+      ha-chip-border-radius: "4px"
+      ha-dialog-border-radius: "6px"
+      ha-bar-border-radius: "2px"
+      control-border-radius: "4px"
+      control-button-border-radius: "4px"
+      tile-border-radius: "4px"
+      mdc-shape-small: "4px"
+      mdc-shape-medium: "4px"
+      mdc-shape-large: "4px"
+      ha-border-radius-sm: "3px"
+      ha-border-radius-md: "4px"
+      ha-border-radius-lg: "4px"
+      ha-border-radius-xl: "6px"
+      ha-border-radius-pill: "4px"
+      ha-section-grid-gap: "8px"
+      ha-view-sections-column-gap: "12px"
+      ha-view-sections-row-gap: "12px"
+      ha-view-sections-column-max-width: "640px"
+
+      # Navigation & header chrome
+      sidebar-background-color: "#F8FAFC"
+      sidebar-selected-background-color: "rgba(0, 158, 60, 0.11)"
+      sidebar-selected-icon-color: "#008E36"
+      sidebar-selected-text-color: "#0F172A"
+      sidebar-icon-color: "#64748B"
+      sidebar-text-color: "#334155"
+      app-header-background-color: "#F8FAFC"
+      app-header-text-color: "#0F172A"
+      app-header-border-bottom: "1px solid rgba(15, 23, 42, 0.10)"
+
+      # Typography & dividers
+      primary-text-color: "#0F172A"
+      secondary-text-color: "#475569"
+      disabled-text-color: "#94A3B8"
+      divider-color: "rgba(15, 23, 42, 0.13)"
+
+      # Controls & inputs
+      state-active-color: "#009E3C"
+      state-icon-color: "#475569"
+      state-icon-active-color: "#009E3C"
+      switch-checked-button-color: "#009E3C"
+      switch-checked-track-color: "rgba(0, 158, 60, 0.35)"
+      input-fill-color: "#F1F5F9"
+      input-outlined-idle-border-color: "rgba(15, 23, 42, 0.16)"
+      input-outlined-hover-border-color: "rgba(15, 23, 42, 0.30)"
+
+      # Semantic status
+      success-color: "#009E3C"
+      warning-color: "#D97706"
+      error-color: "#DC2626"
+      info-color: "#2563EB"
+
+      # Bambu Hub custom card tokens (Light)
+      bh-accent-text: "#007A2E"
+      bh-surface-0: "#EEF2F6"
+      bh-surface-1: "#FFFFFF"
+      bh-surface-2: "#F8FAFC"
+      bh-border: "rgba(15, 23, 42, 0.14)"
+      bh-border-strong: "rgba(15, 23, 42, 0.26)"
+      bh-text: "#0F172A"
+      bh-text-muted: "#475569"
+      bh-text-subtle: "#64748B"
+      bh-accent-fg: "#065F26"
+      bh-accent-bg: "rgba(0, 158, 60, 0.12)"
+      bh-accent-bd: "rgba(0, 158, 60, 0.40)"
+      bh-info-fg: "#1E40AF"
+      bh-info-bg: "rgba(37, 99, 235, 0.12)"
+      bh-info-bd: "rgba(37, 99, 235, 0.36)"
+      bh-warn-fg: "#92400E"
+      bh-warn-bg: "rgba(217, 119, 6, 0.13)"
+      bh-warn-bd: "rgba(217, 119, 6, 0.38)"
+      bh-err-fg: "#991B1B"
+      bh-err-bg: "rgba(220, 38, 38, 0.12)"
+      bh-err-bd: "rgba(220, 38, 38, 0.38)"
+      bh-lane-bg: "rgba(15, 23, 42, 0.045)"
+      bh-lane-border: "rgba(15, 23, 42, 0.24)"
+      bh-grid-line: "rgba(15, 23, 42, 0.10)"
+      bh-axis-line: "rgba(15, 23, 42, 0.06)"
+      bh-tooltip-bg: "rgba(255, 255, 255, 0.98)"
+      bh-tooltip-shadow: "0 6px 18px rgba(15, 23, 42, 0.16)"
+      bh-hover-bg: "rgba(15, 23, 42, 0.05)"
+      bh-swatch-border: "rgba(15, 23, 42, 0.25)"
+      bh-row-border: "rgba(15, 23, 42, 0.14)"
+      bh-fs-xs: "11px"
+      bh-fs-sm: "12px"
+      bh-fs-md: "14px"
+      bh-fs-lg: "16px"
+      bh-fs-xl: "20px"
+
+Bambu Studio Dark:
+  card-mod-theme: "Bambu Studio Dark"
+  card-mod-card: |
+    ha-card {
+      border-radius: 4px !important;
+      border: 1px solid var(--ha-card-border-color, rgba(255, 255, 255, 0.08)) !important;
+      box-shadow: none !important;
+      background: var(--ha-card-background, var(--card-background-color, #15181D)) !important;
+    }
+  modes:
+    dark:
+      primary-color: "#00AE42"
+      accent-color: "#00C84D"
+      primary-background-color: "#0E1013"
+      secondary-background-color: "#14171C"
+      card-background-color: "#15181D"
+      ha-card-background: "#15181D"
+      ha-card-border-color: "rgba(255, 255, 255, 0.08)"
+      ha-card-border-radius: "4px"
+      ha-view-sections-column-max-width: "640px"
+      primary-text-color: "#EEF2F6"
+      secondary-text-color: "#8B939F"
+      bh-accent-text: "#36E875"
+      bh-surface-0: "#0E1013"
+      bh-surface-1: "#15181D"
+      bh-surface-2: "#12151A"
+      bh-border: "rgba(255, 255, 255, 0.08)"
+      bh-border-strong: "rgba(255, 255, 255, 0.18)"
+      bh-text: "#EEF2F6"
+      bh-text-muted: "#9AA3B0"
+      bh-text-subtle: "#7D8694"
+      bh-accent-fg: "#36E875"
+      bh-accent-bg: "rgba(0, 174, 66, 0.14)"
+      bh-accent-bd: "rgba(0, 174, 66, 0.42)"
+      bh-info-fg: "#93C5FD"
+      bh-info-bg: "rgba(59, 130, 246, 0.14)"
+      bh-info-bd: "rgba(59, 130, 246, 0.38)"
+      bh-warn-fg: "#FBBF24"
+      bh-warn-bg: "rgba(229, 160, 13, 0.14)"
+      bh-warn-bd: "rgba(229, 160, 13, 0.38)"
+      bh-err-fg: "#F87171"
+      bh-err-bg: "rgba(224, 82, 82, 0.14)"
+      bh-err-bd: "rgba(224, 82, 82, 0.42)"
+      bh-lane-bg: "rgba(255, 255, 255, 0.035)"
+      bh-lane-border: "rgba(255, 255, 255, 0.16)"
+      bh-grid-line: "rgba(255, 255, 255, 0.06)"
+      bh-axis-line: "rgba(255, 255, 255, 0.04)"
+      bh-tooltip-bg: "rgba(14, 16, 19, 0.96)"
+      bh-tooltip-shadow: "0 6px 18px rgba(0, 0, 0, 0.55)"
+      bh-hover-bg: "rgba(255, 255, 255, 0.05)"
+      bh-swatch-border: "rgba(255, 255, 255, 0.25)"
+      bh-row-border: "rgba(255, 255, 255, 0.06)"
+      bh-fs-xs: "11px"
+      bh-fs-sm: "12px"
+      bh-fs-md: "14px"
+      bh-fs-lg: "16px"
+      bh-fs-xl: "20px"
+    light:
+      # Core brand accents
+      primary-color: "#008A34"
+      accent-color: "#00AE42"
+      dark-primary-color: "#007A2E"
+      light-primary-color: "#22C55E"
+
+      # Crisp industrial light surfaces
+      primary-background-color: "#EEF2F6"
+      secondary-background-color: "#E4E9F0"
+      card-background-color: "#FFFFFF"
+      ha-card-background: "#FFFFFF"
+      ha-card-border-color: "rgba(15, 23, 42, 0.15)"
+      ha-card-border-width: "1px"
+      ha-card-box-shadow: "0 1px 2px rgba(15, 23, 42, 0.04)"
+      ha-card-header-font-size: "13px"
+
+      # Sharp 4px engineering geometry
+      ha-card-border-radius: "4px"
+      ha-button-border-radius: "4px"
+      ha-chip-border-radius: "4px"
+      ha-dialog-border-radius: "6px"
+      ha-bar-border-radius: "2px"
+      control-border-radius: "4px"
+      control-button-border-radius: "4px"
+      tile-border-radius: "4px"
+      mdc-shape-small: "4px"
+      mdc-shape-medium: "4px"
+      mdc-shape-large: "4px"
+      ha-border-radius-sm: "3px"
+      ha-border-radius-md: "4px"
+      ha-border-radius-lg: "4px"
+      ha-border-radius-xl: "6px"
+      ha-border-radius-pill: "4px"
+      ha-section-grid-gap: "8px"
+      ha-view-sections-column-gap: "12px"
+      ha-view-sections-row-gap: "12px"
+      ha-view-sections-column-max-width: "640px"
+
+      # Navigation & header chrome
+      sidebar-background-color: "#F8FAFC"
+      sidebar-selected-background-color: "rgba(0, 158, 60, 0.11)"
+      sidebar-selected-icon-color: "#008E36"
+      sidebar-selected-text-color: "#0F172A"
+      sidebar-icon-color: "#64748B"
+      sidebar-text-color: "#334155"
+      app-header-background-color: "#F8FAFC"
+      app-header-text-color: "#0F172A"
+      app-header-border-bottom: "1px solid rgba(15, 23, 42, 0.10)"
+
+      # Typography & dividers
+      primary-text-color: "#0F172A"
+      secondary-text-color: "#475569"
+      disabled-text-color: "#94A3B8"
+      divider-color: "rgba(15, 23, 42, 0.13)"
+
+      # Controls & inputs
+      state-active-color: "#009E3C"
+      state-icon-color: "#475569"
+      state-icon-active-color: "#009E3C"
+      switch-checked-button-color: "#009E3C"
+      switch-checked-track-color: "rgba(0, 158, 60, 0.35)"
+      input-fill-color: "#F1F5F9"
+      input-outlined-idle-border-color: "rgba(15, 23, 42, 0.16)"
+      input-outlined-hover-border-color: "rgba(15, 23, 42, 0.30)"
+
+      # Semantic status
+      success-color: "#009E3C"
+      warning-color: "#D97706"
+      error-color: "#DC2626"
+      info-color: "#2563EB"
+
+      # Bambu Hub custom card tokens (Light)
+      bh-accent-text: "#007A2E"
+      bh-surface-0: "#EEF2F6"
+      bh-surface-1: "#FFFFFF"
+      bh-surface-2: "#F8FAFC"
+      bh-border: "rgba(15, 23, 42, 0.14)"
+      bh-border-strong: "rgba(15, 23, 42, 0.26)"
+      bh-text: "#0F172A"
+      bh-text-muted: "#475569"
+      bh-text-subtle: "#64748B"
+      bh-accent-fg: "#065F26"
+      bh-accent-bg: "rgba(0, 158, 60, 0.12)"
+      bh-accent-bd: "rgba(0, 158, 60, 0.40)"
+      bh-info-fg: "#1E40AF"
+      bh-info-bg: "rgba(37, 99, 235, 0.12)"
+      bh-info-bd: "rgba(37, 99, 235, 0.36)"
+      bh-warn-fg: "#92400E"
+      bh-warn-bg: "rgba(217, 119, 6, 0.13)"
+      bh-warn-bd: "rgba(217, 119, 6, 0.38)"
+      bh-err-fg: "#991B1B"
+      bh-err-bg: "rgba(220, 38, 38, 0.12)"
+      bh-err-bd: "rgba(220, 38, 38, 0.38)"
+      bh-lane-bg: "rgba(15, 23, 42, 0.045)"
+      bh-lane-border: "rgba(15, 23, 42, 0.24)"
+      bh-grid-line: "rgba(15, 23, 42, 0.10)"
+      bh-axis-line: "rgba(15, 23, 42, 0.06)"
+      bh-tooltip-bg: "rgba(255, 255, 255, 0.98)"
+      bh-tooltip-shadow: "0 6px 18px rgba(15, 23, 42, 0.16)"
+      bh-hover-bg: "rgba(15, 23, 42, 0.05)"
+      bh-swatch-border: "rgba(15, 23, 42, 0.25)"
+      bh-row-border: "rgba(15, 23, 42, 0.14)"
+      bh-fs-xs: "11px"
+      bh-fs-sm: "12px"
+      bh-fs-md: "14px"
+      bh-fs-lg: "16px"
+      bh-fs-xl: "20px"

@@ -1,0 +1,651 @@
+- id: x2d_mark_print_start
+  alias: X2D - Record Print Start Time
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      from:
+        - idle
+        - prepare
+        - slicing
+        - init
+        - finish
+        - failed
+      to:
+        - prepare
+        - running
+  action:
+    - service: shell_command.mark_print_start
+
+- id: x2d_log_print_outcome
+  alias: X2D - Log Print Outcome
+  mode: queued
+  trigger:
+    - id: finish_or_fail
+      platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      not_from:
+        - unavailable
+        - unknown
+        - idle
+        - finish
+        - failed
+        - offline
+      to:
+        - finish
+        - failed
+    - id: cancelled
+      platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      from:
+        - prepare
+        - running
+        - pause
+      to: idle
+  action:
+    - service: shell_command.log_print
+      data:
+        status: >-
+          {% if trigger.id == 'cancelled' %}Cancelled{% elif trigger.to_state.state == 'finish' %}Success{% else %}Failed{% endif %}
+
+- id: x2d_door_chamber_light
+  alias: X2D - Chamber Light on Door Open/Close
+  mode: restart
+  trigger:
+    - id: door_open
+      platform: state
+      entity_id: binary_sensor.x2d_00m00a000000000_door
+      to: "on"
+    - id: door_closed
+      platform: state
+      entity_id: binary_sensor.x2d_00m00a000000000_door
+      to: "off"
+      for: "00:01:00"
+  action:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: door_open
+          sequence:
+            - service: light.turn_on
+              target:
+                entity_id: light.x2d_00m00a000000000_chamber_light
+        - conditions:
+            - condition: trigger
+              id: door_closed
+            - condition: template
+              value_template: >-
+                {{ states('sensor.x2d_00m00a000000000_print_status') not in ['running', 'pause', 'prepare'] }}
+          sequence:
+            - service: light.turn_off
+              target:
+                entity_id: light.x2d_00m00a000000000_chamber_light
+
+- id: x2d_print_chamber_light
+  alias: X2D - Auto Chamber Light for Print Lifecycle
+  mode: restart
+  trigger:
+    - id: started
+      platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      to: running
+    - id: ended_cooldown
+      platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      to:
+        - finish
+        - failed
+        - idle
+      for: "00:03:00"
+  action:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: started
+          sequence:
+            - service: light.turn_on
+              target:
+                entity_id: light.x2d_00m00a000000000_chamber_light
+        - conditions:
+            - condition: trigger
+              id: ended_cooldown
+            - condition: state
+              entity_id: binary_sensor.x2d_00m00a000000000_door
+              state: "off"
+          sequence:
+            - service: light.turn_off
+              target:
+                entity_id: light.x2d_00m00a000000000_chamber_light
+
+- id: x2d_check_filament_mismatch
+  alias: X2D - Check Filament & SpoolmanSync Mismatch
+  mode: restart
+  trigger:
+    - platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      not_from:
+        - paused
+        - pause
+      to: running
+    - platform: state
+      entity_id:
+        - sensor.x2d_00m00a000000000_ams_1_tray_1
+        - sensor.x2d_00m00a000000000_ams_1_tray_2
+        - sensor.x2d_00m00a000000000_ams_1_tray_3
+        - sensor.x2d_00m00a000000000_ams_1_tray_4
+        - sensor.x2d_00m00a000000000_externalspool2_external_spool
+        - sensor.spoolman_inventory_stats
+      for: "00:00:02"
+  action:
+    - service: shell_command.check_filament_mismatch
+
+- id: x2d_urgent_print_paused
+  alias: X2D - Urgent Discord Alert on Print Pause
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      to:
+        - pause
+        - paused
+      for: "00:00:15"
+  action:
+    # 11E.1: live chamber frame + decoded HMS summary (falls back to text-only inside the script)
+    - service: shell_command.remote_triage_alert
+      data:
+        kind: pause
+
+- id: x2d_urgent_printer_error
+  alias: X2D - Urgent Discord Alert on Printer or HMS Error
+  mode: queued
+  max: 5
+  trigger:
+    - platform: state
+      entity_id:
+        - binary_sensor.x2d_00m00a000000000_print_error
+        - binary_sensor.x2d_00m00a000000000_hms_errors
+      to: "on"
+      for: "00:00:10"
+    - platform: state
+      entity_id: binary_sensor.x2d_00m00a000000000_hms_errors
+      attribute: Count
+      for: "00:00:10"
+  condition:
+    - condition: template
+      value_template: >-
+        {{ is_state('binary_sensor.x2d_00m00a000000000_print_error', 'on') or is_state('binary_sensor.x2d_00m00a000000000_hms_errors', 'on') }}
+  action:
+    - service: shell_command.remote_triage_alert
+      data:
+        kind: error
+
+- id: x2d_urgent_nozzle_mismatch
+  alias: X2D - Urgent Discord Alert on Nozzle Size Mismatch
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: binary_sensor.x2d_nozzle_size_mismatch
+      to: "on"
+      for: "00:00:10"
+  action:
+    - service: shell_command.notify_discord_alert
+      data:
+        title: "Nozzle Size Mismatch Detected"
+        message: >-
+          Printer nozzle diameter disagrees with HA dropdown (Left: {{ states('input_select.x2d_left_nozzle') }}, Right: {{ states('input_select.x2d_right_nozzle') }}). Update HA before printing.
+        level: "warning"
+
+- id: x2d_urgent_backup_stale
+  alias: X2D - Discord Alert on Backup Stale or Failed
+  description: Fires 15 min after state enters stale/failed/unavailable (ignoring attribute-only updates) and repeats hourly
+  trigger:
+    - platform: state
+      entity_id: sensor.stack_backup_status
+      to: ~
+      for:
+        minutes: 15
+    - platform: time_pattern
+      minutes: 15
+  condition:
+    - condition: template
+      value_template: >-
+        {{ states('sensor.stack_backup_status') not in ['OK', 'unknown'] }}
+  action:
+    - service: shell_command.notify_discord_alert
+      data:
+        title: "Stack Backup Alert: {{ states('sensor.stack_backup_status') }}"
+        message: "Last run: {{ state_attr('sensor.stack_backup_status', 'last_run_local') or 'Unknown' }} ({{ state_attr('sensor.stack_backup_status', 'age_hours') }}h ago). {{ ('Drive error: ' ~ state_attr('sensor.stack_backup_status', 'gdrive_error')) if state_attr('sensor.stack_backup_status', 'gdrive_error') else 'Check System tab / backups/backup.log.' }}"
+        level: error
+  mode: single
+
+- id: x2d_urgent_stack_health_alert
+  alias: X2D - Urgent Hourly Alert on Stack Service or Disk Failure
+  description: Repeats hourly on Discord if Project Vault, Spoolman, or microSD free space hits critical threshold
+  trigger:
+    - platform: template
+      value_template: >-
+        {{ state_attr('sensor.stack_backup_status', 'vault_ok') == false or state_attr('sensor.stack_backup_status', 'spoolman_ok') == false or (state_attr('sensor.stack_backup_status', 'disk_use_pct') | float(0)) >= 88 }}
+      for:
+        minutes: 5
+    - platform: time_pattern
+      minutes: 30
+  condition:
+    - condition: template
+      value_template: >-
+        {{ states('sensor.stack_backup_status') not in ['unknown', 'unavailable'] and (state_attr('sensor.stack_backup_status', 'vault_ok') == false or state_attr('sensor.stack_backup_status', 'spoolman_ok') == false or (state_attr('sensor.stack_backup_status', 'disk_use_pct') | float(0)) >= 88) }}
+  action:
+    - service: shell_command.notify_discord_alert
+      data:
+        title: "Stack Health Failure on print-pi"
+        message: >-
+          {{ ('Project Vault (:8124) offline: ' ~ (state_attr('sensor.stack_backup_status', 'vault_error') or 'unreachable') ~ '. ') if state_attr('sensor.stack_backup_status', 'vault_ok') == false else '' }}{{ 'Spoolman (:7912) offline. ' if state_attr('sensor.stack_backup_status', 'spoolman_ok') == false else '' }}{{ ('microSD disk critical: ' ~ state_attr('sensor.stack_backup_status', 'disk_use_pct') ~ '% used (' ~ state_attr('sensor.stack_backup_status', 'disk_avail_gb') ~ ' GB free).') if (state_attr('sensor.stack_backup_status', 'disk_use_pct') | float(0)) >= 88 else '' }}
+        level: error
+  mode: single
+
+- id: x2d_low_spool_alert
+  alias: X2D - Daily Discord Alert on Low Filament Spools
+  description: Sends a normal 9 AM Discord summary when usable stock by filament is <150g and the list changed (C-7)
+  trigger:
+    - id: daily
+      platform: time
+      at: "09:00:00"
+    - id: cleared
+      platform: template
+      value_template: >-
+        {{ (state_attr('sensor.spoolman_inventory_stats', 'low_spool_count') | int(0)) == 0 }}
+  action:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: cleared
+          sequence:
+            - service: input_text.set_value
+              target:
+                entity_id: input_text.low_spool_last_alert_sig
+              data:
+                value: ""
+        - conditions:
+            - condition: trigger
+              id: daily
+            - condition: template
+              value_template: >-
+                {{ (state_attr('sensor.spoolman_inventory_stats', 'low_spool_count') | int(0)) > 0 and (state_attr('sensor.spoolman_inventory_stats', 'low_spool_sig') or '') != (states('input_text.low_spool_last_alert_sig') or '') }}
+          sequence:
+            - service: shell_command.notify_discord_alert
+              data:
+                title: "Low Filament Alert ({{ state_attr('sensor.spoolman_inventory_stats', 'low_spool_count') }} filament(s) low)"
+                message: "{{ (state_attr('sensor.spoolman_inventory_stats', 'low_spools') or []) | join(', ') }}"
+                level: warning
+            - service: input_text.set_value
+              target:
+                entity_id: input_text.low_spool_last_alert_sig
+              data:
+                value: "{{ state_attr('sensor.spoolman_inventory_stats', 'low_spool_sig') or '' }}"
+  mode: single
+
+- id: x2d_refresh_spoolman_on_tray_change
+  alias: X2D - Instant Spoolman & Stats Refresh on Tray or Print Change
+  description: Immediately updates sensor.spoolman_inventory_stats whenever any AMS/external spool changes or a print finishes
+  mode: restart
+  trigger:
+    - id: tray_change
+      platform: state
+      entity_id:
+        - sensor.x2d_00m00a000000000_ams_1_tray_1
+        - sensor.x2d_00m00a000000000_ams_1_tray_2
+        - sensor.x2d_00m00a000000000_ams_1_tray_3
+        - sensor.x2d_00m00a000000000_ams_1_tray_4
+        - sensor.x2d_00m00a000000000_externalspool2_external_spool
+    - id: print_done
+      platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      to:
+        - finish
+        - failed
+        - idle
+  action:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: print_done
+          sequence:
+            - delay: "00:00:02"
+            - service: homeassistant.update_entity
+              target:
+                entity_id:
+                  - sensor.spoolman_inventory_stats
+                  - sensor.x2d_print_log_stats
+      default:
+        - service: homeassistant.update_entity
+          target:
+            entity_id: sensor.spoolman_inventory_stats
+
+# --- Batch 11E: Remote-Site Safety Pack -------------------------------------------
+
+- id: x2d_bed_occupied_on_finish
+  alias: X2D - Mark Part On Bed When Print Starts
+  description: 11E.2/CAP-6 fail-safe bed interlock; turned ON at print start (skipping internal calibration) and cleared only when door cycles while idle
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      from:
+        - idle
+        - prepare
+        - slicing
+        - init
+        - finish
+        - failed
+      to:
+        - running
+  condition:
+    - condition: template
+      value_template: >-
+        {{ not ((states('sensor.x2d_00m00a000000000_gcode_filename') | string).startswith('/usr/etc/print/') or ((states('sensor.x2d_00m00a000000000_print_type') | string | lower) == 'system' and 'calibrate' in (states('sensor.x2d_00m00a000000000_task_name') | string | lower))) }}
+  action:
+    - service: input_boolean.turn_on
+      target:
+        entity_id: input_boolean.x2d_bed_occupied
+
+- id: x2d_reconcile_prints
+  alias: X2D - Reconcile Missed Prints After Outage
+  description: CAP-1 catch-up reconciliation on HA start, telemetry recovery, and every 15 minutes
+  mode: single
+  trigger:
+    - platform: homeassistant
+      event: start
+    - platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      from:
+        - unavailable
+        - unknown
+        - offline
+    - platform: time_pattern
+      minutes: "/15"
+  action:
+    - service: shell_command.reconcile_x2d_prints
+
+- id: x2d_bed_occupied_clear_on_door_cycle
+  alias: X2D - Clear Part On Bed After Door Open & Close While Idle
+  description: 11E.2 door opened then closed (>=5s) while not printing -> part assumed removed
+  mode: restart
+  trigger:
+    - platform: state
+      entity_id: binary_sensor.x2d_00m00a000000000_door
+      from: "on"
+      to: "off"
+      for: "00:00:05"
+  condition:
+    - condition: state
+      entity_id: input_boolean.x2d_bed_occupied
+      state: "on"
+    - condition: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      state:
+        - idle
+        - finish
+        - failed
+  action:
+    - service: input_boolean.turn_off
+      target:
+        entity_id: input_boolean.x2d_bed_occupied
+
+- id: x2d_pause_log
+  alias: X2D - Log Pause / Resume Intervals
+  description: 11E.4 durable print_pauses rows (closed by log_print.py if the job ends while paused)
+  mode: queued
+  max: 5
+  trigger:
+    - id: paused
+      platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      to:
+        - pause
+        - paused
+    - id: resumed
+      platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      to: running
+  action:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: paused
+          sequence:
+            - service: shell_command.log_print_pause
+        - conditions:
+            - condition: trigger
+              id: resumed
+          sequence:
+            - service: shell_command.log_print_resume
+
+- id: x2d_watchdog_stuck_pause
+  alias: X2D - Watchdog Stuck Pause (30+ min)
+  description: 11E.3 escalate if a paused print sits >30 min (heaters may still be on); repeats every 30 min
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      to:
+        - pause
+        - paused
+      for: "00:30:00"
+    - platform: time_pattern
+      minutes: "/30"
+  condition:
+    - condition: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      state:
+        - pause
+        - paused
+      for: "00:30:00"
+  action:
+    - service: shell_command.remote_triage_alert
+      data:
+        kind: stuck_pause
+
+- id: x2d_watchdog_offline_mid_print
+  alias: X2D - Watchdog Printer Offline Mid-Print (5+ min)
+  description: 11E.3 printer telemetry dropped while a job was active (power cut / Wi-Fi loss)
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.x2d_00m00a000000000_print_status
+      from:
+        - running
+        - pause
+        - paused
+        - prepare
+      to:
+        - unavailable
+        - offline
+        - unknown
+      for: "00:05:00"
+  action:
+    - service: shell_command.remote_triage_alert
+      data:
+        kind: offline
+- id: ender_mark_print_start
+  alias: Ender S1+ - Mark Print Start Spool
+  description: Record active Spoolman spool_id and filename when an Ender 3 S1 Plus print starts
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      to: printing
+  action:
+    - service: shell_command.ender_log_start
+
+- id: ender_log_print_outcome
+  alias: Ender S1+ - Log Print Outcome
+  description: Log completed, cancelled, or errored Ender 3 S1 Plus prints into shared prints.db
+  mode: queued
+  trigger:
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      from:
+        - printing
+        - paused
+      to:
+        - complete
+        - cancelled
+        - error
+  action:
+    - service: shell_command.ender_log_print
+      data:
+        status: >-
+          {% set s = trigger.to_state.state | lower %}
+          {% if s == 'complete' %}Success{% elif s == 'cancelled' %}Cancelled{% else %}Failed{% endif %}
+
+- id: ender_pause_log
+  alias: Ender S1+ - Log Pause / Resume Intervals
+  description: Record Ender 3 S1 Plus pause/resume intervals into print_pauses with printer_id=ender_s1_plus
+  mode: queued
+  trigger:
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      to: paused
+      id: paused
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      to: printing
+      id: resumed
+  action:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: paused
+          sequence:
+            - service: shell_command.ender_log_pause
+        - conditions:
+            - condition: trigger
+              id: resumed
+          sequence:
+            - service: shell_command.ender_log_resume
+
+- id: ender_urgent_print_alert
+  alias: Ender S1+ - Discord Alert on Pause or Error
+  description: Send a Discord notification when the Ender 3 S1 Plus pauses or hits an error
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      from: printing
+      to: paused
+      id: paused
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      to: error
+      id: error
+  action:
+    - service: shell_command.ender_alert
+      data:
+        title: "{{ 'Print Paused' if trigger.id == 'paused' else 'Print Error' }}"
+        body: >-
+          File: {{ states('sensor.ender_s1_plus_filename') or 'Unknown' }} ·
+          Progress: {{ states('sensor.ender_s1_plus_progress') }}% ·
+          Msg: {{ states('sensor.ender_s1_plus_current_print_message') or '—' }}
+        level: "{{ 'warning' if trigger.id == 'paused' else 'error' }}"
+
+- id: ender_watchdog_stuck_pause
+  alias: Ender S1+ - Watchdog Stuck Pause (30+ min)
+  description: Escalate via Discord if an Ender 3 S1 Plus print stays paused >30 min; repeats every 30 min
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      to: paused
+      for: "00:30:00"
+    - platform: time_pattern
+      minutes: "/30"
+  condition:
+    - condition: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      state: paused
+      for: "00:30:00"
+  action:
+    - service: shell_command.ender_alert
+      data:
+        title: "Stuck Pause (30+ min)"
+        body: >-
+          Ender S1+ has been paused for over 30 minutes.
+          File: {{ states('sensor.ender_s1_plus_filename') or 'Unknown' }} ·
+          Progress: {{ states('sensor.ender_s1_plus_progress') }}% ·
+          Nozzle: {{ states('sensor.ender_s1_plus_extruder_temperature', with_unit=True) }} / Bed: {{ states('sensor.ender_s1_plus_bed_temperature', with_unit=True) }}
+        level: "warning"
+
+- id: ender_reconcile_prints
+  alias: Ender S1+ - Reconcile Missed Prints
+  description: END-4 catch-up reconciliation on HA start, telemetry recovery, printing/paused->standby, and every 30 min
+  mode: single
+  trigger:
+    - platform: homeassistant
+      event: start
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      from:
+        - unavailable
+        - unknown
+        - offline
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      from:
+        - printing
+        - paused
+      to: standby
+    - platform: time_pattern
+      minutes: "/30"
+  action:
+    - service: shell_command.ender_reconcile
+
+- id: ender_watchdog_offline_mid_print
+  alias: Ender S1+ - Watchdog Offline Mid-Print (5+ min)
+  description: END-3 alert if klipper-pi telemetry drops while a job is active (power cut / Wi-Fi loss)
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      from:
+        - printing
+        - paused
+      to:
+        - unavailable
+        - offline
+        - unknown
+      for: "00:05:00"
+  action:
+    - service: shell_command.ender_alert
+      data:
+        title: "Ender Offline Mid-Print"
+        body: >-
+          Ender S1+ telemetry has been unavailable for 5+ minutes while a print was active.
+          Check klipper-pi power / Wi-Fi and printer status.
+        level: "error"
+
+- id: ender_urgent_klipper_shutdown
+  alias: Ender S1+ - Alert on Klipper Shutdown During Active Print
+  description: END-3 backstop if Klipper enters shutdown/error while print_stats stays printing/paused (excludes calm PSU Off)
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.ender_s1_plus_printer_state
+      to:
+        - shutdown
+        - error
+      for: "00:00:10"
+  condition:
+    - condition: state
+      entity_id: sensor.ender_s1_plus_current_print_state
+      state:
+        - printing
+        - paused
+  action:
+    - service: shell_command.ender_alert
+      data:
+        title: "Klipper Shutdown / Error During Print"
+        body: >-
+          Klipper reported {{ states('sensor.ender_s1_plus_printer_state') }} during active print.
+          File: {{ states('sensor.ender_s1_plus_filename') or 'Unknown' }} ·
+          Progress: {{ states('sensor.ender_s1_plus_progress') }}% ·
+          Msg: {{ states('sensor.ender_s1_plus_current_print_message') or '—' }}
+        level: "error"

@@ -1,0 +1,16 @@
+# Keep LF line endings in every checkout (Windows included) so scripts never
+# reach the Pi with CRLF. Bash, cron and shebangs fail on "\r".
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.mp4  binary
+*.3mf  binary
+*.gz   binary
+*.zip  binary
+*.db   binary
+*.woff binary
+*.woff2 binary

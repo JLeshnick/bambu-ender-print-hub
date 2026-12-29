@@ -1,0 +1,11 @@
+refresh_bambu_hub_stats:
+  alias: Refresh Bambu Hub Stats
+  icon: mdi:refresh
+  sequence:
+    - service: homeassistant.update_entity
+      target:
+        entity_id:
+          - sensor.x2d_print_log_stats
+          - sensor.spoolman_inventory_stats
+          - sensor.stack_backup_status
+          - sensor.bambu_print_queue

@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    name: make check + shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install test tools
+        run: pip install --quiet -r requirements-dev.txt
+      - name: Fail on undefined names / bad imports (ruff pyflakes rules)
+        run: ruff check --select F --output-format github $(git ls-files "*.py")
+      - name: Install ESLint for JS no-undef / no-unused-vars
+        run: npm install --no-save --no-audit --no-fund eslint@9 globals@15
+      - name: Run T1 static checks & unit tests
+        run: make check
+      - name: Run shellcheck (warnings and errors)
+        run: shellcheck -S warning $(git ls-files "*.sh")
+
+  gitleaks:
+    name: Full-history secret scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  playwright:
+    name: Playwright UI harness (make test-ui)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install Playwright & Chromium
+        run: |
+          npm install --no-save playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - name: Run headless UI & listener-leak checks
+        run: make test-ui
+      - name: Upload UI screenshots on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-ui-shots
+          path: /tmp/bambu-ui-shots
+          if-no-files-found: ignore
+
+  setup-modes:
+    name: setup.py (${{ matrix.mode.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode:
+          - { name: bambu, args: "--printers bambu --bambu-prefix x2d_00m00a111111111 --temp-unit C" }
+          - { name: ender, args: "--printers ender --moonraker-url http://192.168.1.99:7125 --sync y" }
+          - { name: both, args: "--printers bambu,ender --bambu-prefix x2d_00m00a222222222" }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: pip install --quiet -r requirements-dev.txt
+      - name: Configure
+        run: python3 setup.py --yes ${{ matrix.mode.args }}
+      - name: Compose file is valid and starts only the expected services
+        run: |
+          docker compose config --services | sort | tee services.txt
+          case "${{ matrix.mode.name }}" in
+            ender) ! grep -q spoolmansync services.txt && grep -q syncthing services.txt ;;
+            *) grep -q spoolmansync services.txt && ! grep -q syncthing services.txt ;;
+          esac
+          rm services.txt
+      - name: Home Assistant accepts the configuration
+        run: |
+          docker run --rm -v "$PWD/ha-config:/config" "$(docker compose config --images | grep home-assistant)" \
+            python3 -m homeassistant --script check_config --config /config | tee ha.txt
+          ! grep -qiE "Failed config|Invalid config|ERROR" ha.txt
+          rm ha.txt
+      - run: make check

@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script>
+    // Pin fixture-compatible settings, whatever setup.py wrote for the real install.
+    window.__BAMBU_HUB_SITE__ = { printers: (new URLSearchParams(location.search).get("printers") || "bambu,ender").split(","), tempUnit: "°F" };
+  </script>
+  <title>Bambu Hub — Local UI Harness (5.3)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --primary-background-color: #0e1014;
+      --secondary-background-color: #13161c;
+      --card-background-color: #161a21;
+      --ha-card-background: #161a21;
+      --primary-text-color: #eef2f6;
+      --secondary-text-color: #8b939f;
+      --ha-card-border-color: rgba(255, 255, 255, 0.09);
+      --divider-color: rgba(255, 255, 255, 0.07);
+      --input-fill-color: rgba(255, 255, 255, 0.06);
+    }
+    body.light {
+      color-scheme: light;
+      --primary-background-color: #f1f5f9;
+      --secondary-background-color: #e2e8f0;
+      --card-background-color: #ffffff;
+      --ha-card-background: #ffffff;
+      --primary-text-color: #0f172a;
+      --secondary-text-color: #475569;
+      --ha-card-border-color: rgba(15, 23, 42, 0.14);
+      --divider-color: rgba(15, 23, 42, 0.09);
+      --input-fill-color: rgba(15, 23, 42, 0.05);
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--primary-background-color);
+      color: var(--primary-text-color);
+    }
+    .bar {
+      position: sticky; top: 0; z-index: 50;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 14px;
+      background: var(--secondary-background-color);
+      border-bottom: 1px solid var(--ha-card-border-color);
+    }
+    .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .hbtn {
+      appearance: none; border-radius: 3px; padding: 5px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+      background: var(--card-background-color); color: var(--primary-text-color);
+      border: 1px solid var(--ha-card-border-color);
+    }
+    .hbtn.active { background: rgba(0, 174, 66, 0.18); border-color: rgba(0, 174, 66, 0.5); color: #2ee56d; }
+    .stage-wrap { margin: 0 auto; padding: 14px; box-sizing: border-box; transition: max-width 0.15s; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .span-1 { grid-column: span 1; }
+    .span-2 { grid-column: span 2; }
+    .span-3 { grid-column: 1 / -1; }
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; }
+      .span-1, .span-2, .span-3 { grid-column: 1 / -1; }
+    }
+    .leak-status { font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 3px; border: 1px solid var(--ha-card-border-color); }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div class="grp" id="tab-btns"></div>
+    <div class="grp">
+      <button class="hbtn" id="btn-theme">Theme: Dark</button>
+      <button class="hbtn" id="btn-print">Print: Idle</button>
+      <button class="hbtn" id="btn-alerts">Alerts: Healthy</button>
+      <button class="hbtn" id="btn-vp">Width: Full</button>
+      <button class="hbtn" id="btn-leak">Leak Check</button>
+      <span class="leak-status" id="leak-out">Ready</span>
+    </div>
+  </div>
+  <div class="stage-wrap" id="stage-wrap">
+    <div class="grid" id="stage"></div>
+  </div>
+
+  <script type="module">
+    import {
+      PREFIX,
+      FIXTURE_TIMELINE,
+      FIXTURE_LINKS,
+      FIXTURE_QUEUE,
+      FIXTURE_PI_HEALTH,
+      FIXTURE_STACK_VERSION,
+      installFetchInterceptor,
+      makeFakeHass,
+    } from "./fixtures.js";
+
+    // Track window listener counts so we can verify zero leaks on mount/unmount
+    const origAdd = window.addEventListener.bind(window);
+    const origRem = window.removeEventListener.bind(window);
+    window._trackedWinListenerCount = 0;
+    const listenerRecords = [];
+    window.addEventListener = (type, fn, opts) => {
+      listenerRecords.push([type, fn]);
+      window._trackedWinListenerCount = listenerRecords.length;
+      return origAdd(type, fn, opts);
+    };
+    window.removeEventListener = (type, fn, opts) => {
+      const idx = listenerRecords.findIndex(([t, f]) => t === type && f === fn);
+      if (idx >= 0) listenerRecords.splice(idx, 1);
+      window._trackedWinListenerCount = listenerRecords.length;
+      return origRem(type, fn, opts);
+    };
+
+    const stateRef = {
+      timeline: structuredClone(FIXTURE_TIMELINE),
+      links: structuredClone(FIXTURE_LINKS),
+      queue: structuredClone(FIXTURE_QUEUE),
+      piHealth: structuredClone(FIXTURE_PI_HEALTH),
+      stackVersion: structuredClone(FIXTURE_STACK_VERSION),
+    };
+    installFetchInterceptor(stateRef);
+
+    if (!customElements.get("ha-icon")) {
+      const PATHS = {
+        "mdi:lightbulb-on-outline": "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
+        "mdi:lightbulb-outline": "M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z",
+        "mdi:cctv": "M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z",
+        "mdi:alert": "M13,14H11V10H13M13,18H11V16H13M1,21H23L12,2L1,21Z",
+        "mdi:alert-outline": "M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16",
+        "mdi:check": "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z",
+        "mdi:check-circle-outline": "M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M11,16.5L18,9.5L16.59,8.09L11,13.67L7.91,10.59L6.5,12L11,16.5Z",
+        "mdi:close": "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+        "mdi:printer-3d": "M11,2H13V6H16V8H13L12,11L11,8H8V6H11V2M4,18H20V20H4V18M6,12H18V16H6V12Z",
+      };
+      customElements.define("ha-icon", class extends HTMLElement {
+        static get observedAttributes() { return ["icon"]; }
+        connectedCallback() { this._draw(); }
+        attributeChangedCallback() { this._draw(); }
+        _draw() {
+          const d = PATHS[this.getAttribute("icon")] || PATHS["mdi:check"];
+          this.innerHTML = `<svg viewBox="0 0 24 24" style="width:100%;height:100%;fill:currentColor;display:block;"><path d="${d}"/></svg>`;
+        }
+      });
+    }
+
+    await import("../ha-config/www/bambu-hub/index.js");
+
+    const VIEWS = [
+      { id: "overview", label: "Printer", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-printer-hub-v4", span: 3, cfg: {} },
+        { tag: "bambu-print-queue-v4", span: 3, cfg: { mode: "compact" } },
+        { tag: "bambu-telemetry-v4", span: 3, cfg: { mode: "compact", default_range: "4h", title: "Live Thermals (°F)" } },
+      ]},
+      { id: "queue", label: "Queue", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-print-queue-v4", span: 3, cfg: { mode: "full" } },
+      ]},
+      { id: "history", label: "Print Log", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-print-log-v4", span: 3, cfg: {} },
+      ]},
+      { id: "analytics", label: "Analytics", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-analytics-v4", span: 1, cfg: {} },
+        { tag: "bambu-schedule-v4", span: 2, cfg: {} },
+        { tag: "bambu-breakdown-v4", span: 2, cfg: {} },
+        { tag: "bambu-spools-v4", span: 1, cfg: {} },
+      ]},
+      { id: "telemetry", label: "Telemetry", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-telemetry-v4", span: 3, cfg: { mode: "full", default_range: "24h", show_fans: true } },
+      ]},
+      { id: "system", label: "System", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-system-health-v4", span: 3, cfg: {} },
+      ]},
+      { id: "reference", label: "Reference", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-reference-v4", span: 3, cfg: {} },
+      ]},
+      { id: "all", label: "All Cards", cards: [
+        { tag: "bambu-alert-banner-v4", span: 3, cfg: {} },
+        { tag: "bambu-printer-hub-v4", span: 3, cfg: {} },
+        { tag: "bambu-print-queue-v4", span: 3, cfg: { mode: "full" } },
+        { tag: "bambu-print-log-v4", span: 3, cfg: {} },
+        { tag: "bambu-analytics-v4", span: 1, cfg: {} },
+        { tag: "bambu-schedule-v4", span: 2, cfg: {} },
+        { tag: "bambu-breakdown-v4", span: 2, cfg: {} },
+        { tag: "bambu-spools-v4", span: 1, cfg: {} },
+        { tag: "bambu-telemetry-v4", span: 3, cfg: { mode: "full", default_range: "24h", show_fans: true } },
+        { tag: "bambu-system-health-v4", span: 3, cfg: {} },
+        { tag: "bambu-reference-v4", span: 3, cfg: {} },
+      ]},
+    ];
+
+    let curView = "overview";
+    let darkMode = true;
+    let activePrint = false;
+    let alerts = false;
+    let vpMode = "full";
+    let hass = null;
+
+    function rebuildHass() {
+      hass = makeFakeHass({
+        darkMode,
+        activePrint,
+        alerts,
+        onUpdate: () => applyHassToCards(),
+      });
+      document.body.classList.toggle("light", !darkMode);
+    }
+
+    function applyHassToCards() {
+      document.querySelectorAll("#stage > *").forEach((el) => {
+        el.hass = { ...hass };
+      });
+    }
+
+    function renderView(viewId = curView) {
+      curView = viewId;
+      const stage = document.getElementById("stage");
+      stage.innerHTML = "";
+      const v = VIEWS.find((x) => x.id === curView) || VIEWS[0];
+      for (const spec of v.cards) {
+        const el = document.createElement(spec.tag);
+        el.className = `span-${spec.span}`;
+        if (typeof el.setConfig === "function") el.setConfig(spec.cfg || {});
+        stage.appendChild(el);
+        el.hass = hass;
+      }
+      document.querySelectorAll("#tab-btns .hbtn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.vid === curView);
+      });
+    }
+
+    function runLeakCheck() {
+      const stage = document.getElementById("stage");
+      stage.innerHTML = "";
+      const before = listenerRecords.length;
+      const allTags = [
+        "bambu-alert-banner-v4",
+        "bambu-ams-graphic-v4",
+        "bambu-print-queue-v4",
+        "bambu-print-log-v4",
+        "bambu-analytics-v4",
+        "bambu-schedule-v4",
+        "bambu-breakdown-v4",
+        "bambu-spools-v4",
+        "bambu-telemetry-v4",
+        "bambu-system-health-v4",
+        "bambu-reference-v4",
+        "bambu-iframe-v4",
+      ];
+      for (const tag of allTags) {
+        const el = document.createElement(tag);
+        el.setConfig?.(tag === "bambu-iframe-v4" ? { lan_port: 7912, ts_port: 8444 } : {});
+        stage.appendChild(el);
+        el.hass = hass;
+      }
+      stage.innerHTML = "";
+      const after = listenerRecords.length;
+      const delta = after - before;
+      const out = document.getElementById("leak-out");
+      out.textContent = delta === 0 ? `Leak check PASS (0 leaked)` : `Leak check FAIL (+${delta})`;
+      out.style.color = delta === 0 ? "#2ee56d" : "#f87171";
+      renderView(curView);
+      return delta;
+    }
+
+    const tabBar = document.getElementById("tab-btns");
+    for (const v of VIEWS) {
+      const b = document.createElement("button");
+      b.className = "hbtn";
+      b.textContent = v.label;
+      b.dataset.vid = v.id;
+      b.addEventListener("click", () => renderView(v.id));
+      tabBar.appendChild(b);
+    }
+
+    document.getElementById("btn-theme").addEventListener("click", (ev) => {
+      darkMode = !darkMode;
+      ev.currentTarget.textContent = `Theme: ${darkMode ? "Dark" : "Light"}`;
+      rebuildHass();
+      applyHassToCards();
+    });
+    document.getElementById("btn-print").addEventListener("click", (ev) => {
+      activePrint = !activePrint;
+      ev.currentTarget.textContent = `Print: ${activePrint ? "Active" : "Idle"}`;
+      rebuildHass();
+      applyHassToCards();
+    });
+    document.getElementById("btn-alerts").addEventListener("click", (ev) => {
+      alerts = !alerts;
+      ev.currentTarget.textContent = `Alerts: ${alerts ? "Simulated" : "Healthy"}`;
+      rebuildHass();
+      applyHassToCards();
+    });
+    document.getElementById("btn-vp").addEventListener("click", (ev) => {
+      const order = ["full", "820", "390"];
+      vpMode = order[(order.indexOf(vpMode) + 1) % order.length];
+      const w = document.getElementById("stage-wrap");
+      w.style.maxWidth = vpMode === "full" ? "" : `${vpMode}px`;
+      ev.currentTarget.textContent = `Width: ${vpMode === "full" ? "Full" : `${vpMode}px`}`;
+    });
+    document.getElementById("btn-leak").addEventListener("click", () => runLeakCheck());
+
+    rebuildHass();
+    renderView("overview");
+
+    window.__bambuHarness = {
+      setView: (id) => renderView(id),
+      setTheme: (dark) => { darkMode = dark; rebuildHass(); applyHassToCards(); },
+      setAlerts: (on) => { alerts = on; rebuildHass(); applyHassToCards(); },
+      runLeakCheck,
+      getViews: () => VIEWS.map((v) => v.id),
+    };
+  </script>
+</body>
+</html>
