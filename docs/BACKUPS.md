@@ -21,6 +21,35 @@ An SD card failure takes the local backups with it.
 
 This also uploads Home Assistant's backups and `files/` (models, timelapses, snapshots). Those two are not covered by the crypt remote.
 
+### Google Drive OAuth: avoiding the 7-day token expiry
+
+If you create your own Google Cloud OAuth `client_id` for rclone and leave the app in **Testing** mode, Google expires the refresh token every **7 days** and backups fail with:
+
+```text
+oauth2: "invalid_grant" "Token has been expired or revoked."
+```
+
+You have two ways to avoid this permanently:
+
+- **Publish your OAuth app (keeps your own API quota):**
+  1. In Google Cloud Console → **Google Auth Platform → Branding**, fill in **App name**, **User support email**, and **Developer contact information**.
+  2. Google now also requires **Application home page**, **Application privacy policy link**, and matching **Authorized domains** before **Publish app** unlocks (a simple personal page or GitHub Pages URL is fine). Leave **App logo** empty so you don't trigger app verification.
+  3. On **Audience**, click **Publish app** → **Confirm** to move from **Testing** → **In production**. (You do not need to submit for Google verification for personal use; just click through the one-time *"Google hasn't verified this app"* prompt when authorizing.)
+- **Use rclone's built-in client (zero Google Cloud setup):** Leave `client_id` and `client_secret` blank when creating the `gdrive` remote. rclone's default client is already in production, so tokens do not expire every 7 days. It shares global rate limits with other users, which is normally fine for a single nightly backup with `--tpslimit 1`.
+
+To reconnect a headless Pi after changing your OAuth settings:
+
+1. Run `rclone config reconnect gdrive:` on the Pi.
+2. Answer **`y`** to refresh the token and **`n`** to *"Use auto config?"*.
+3. Run the printed `rclone authorize "drive" ...` command on a laptop/desktop with a browser, approve access, and paste the resulting JSON token back into the Pi prompt.
+
+## Spoolman tip: logging filament refills
+
+If you buy spool-less filament refills, log each refill as a normal spool entry right away:
+
+- Leave **Spool weight** (empty tare) blank until you snap it onto a reusable spool — then fill in that spool's empty weight so scale-based remaining-weight checks stay accurate.
+- Use a neutral **Location** such as `Storage (Refill)` and avoid words like `AMS`, `External`, or `Ender` so nothing tries to auto-match an unmounted refill to a tray.
+
 ## Rebuilding after a failure
 
 1. Set up a new Pi with Docker and clone your private copy to `~/3dprint-stack`.

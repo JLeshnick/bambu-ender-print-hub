@@ -291,6 +291,36 @@ def _mig_9(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_print_runs_run_key ON print_runs(run_key)")
 
 
+def _mig_10(conn: sqlite3.Connection) -> None:
+    """v10: Add ha_event_log archive column on prints and structured print_events table."""
+    p_cols = _col_names(conn, "prints")
+    if "ha_event_log" not in p_cols:
+        conn.execute("ALTER TABLE prints ADD COLUMN ha_event_log TEXT NOT NULL DEFAULT ''")
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS print_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            print_id INTEGER NOT NULL,
+            event_type TEXT NOT NULL DEFAULT '',
+            event_at TEXT NOT NULL DEFAULT '',
+            progress_pct REAL,
+            layer INTEGER,
+            from_slot TEXT DEFAULT '',
+            to_slot TEXT DEFAULT '',
+            from_spool_id INTEGER,
+            to_spool_id INTEGER,
+            hms_code TEXT DEFAULT '',
+            summary TEXT DEFAULT '',
+            details_json TEXT DEFAULT '',
+            created_at TEXT DEFAULT '',
+            FOREIGN KEY(print_id) REFERENCES prints(id) ON DELETE CASCADE
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_print_events_print_id ON print_events(print_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_print_events_type ON print_events(event_type)")
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _mig_1),
     (2, _mig_2),
@@ -301,6 +331,7 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (7, _mig_7),
     (8, _mig_8),
     (9, _mig_9),
+    (10, _mig_10),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

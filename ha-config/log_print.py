@@ -1871,6 +1871,219 @@ def _insert_sqlite_print(
     return new_id
 
 
+def _write_print_events_rows(conn: sqlite3.Connection, print_id: int, event_rows: list[dict] | None) -> None:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "print_events" not in tables:
+        return
+    conn.execute("DELETE FROM print_events WHERE print_id = ?", (int(print_id),))
+    if not event_rows:
+        return
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    conn.executemany(
+        """
+        INSERT INTO print_events (
+            print_id, event_type, event_at, progress_pct, layer,
+            from_slot, to_slot, from_spool_id, to_spool_id,
+            hms_code, summary, details_json, created_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """,
+        [
+            (
+                int(print_id),
+                str(r.get("event_type") or ""),
+                str(r.get("event_at") or ""),
+                r.get("progress_pct"),
+                r.get("layer"),
+                str(r.get("from_slot") or ""),
+                str(r.get("to_slot") or ""),
+                r.get("from_spool_id"),
+                r.get("to_spool_id"),
+                str(r.get("hms_code") or ""),
+                str(r.get("summary") or ""),
+                str(r.get("details_json") or ""),
+                str(r.get("created_at") or now_iso),
+            )
+            for r in event_rows
+        ],
+    )
+
+
+def _load_start_trays_snapshot(run_key: str) -> dict:
+    """Return initial {slot_key: {spool_id, filament_id, name, material, color_hex}} from print_runs."""
+    db_path = _resolve_prints_db()
+    if not db_path.is_file():
+        return {}
+    try:
+        with contextlib.closing(sqlite3.connect(str(db_path), timeout=5)) as conn:
+            if not _has_print_runs_table(conn):
+                return {}
+            row = None
+            if run_key:
+                row = conn.execute(
+                    "SELECT spool_snapshot FROM print_runs WHERE printer_id = 'x2d' AND run_key = ? ORDER BY id DESC LIMIT 1",
+                    (run_key,),
+                ).fetchone()
+            if not row:
+                row = conn.execute(
+                    "SELECT spool_snapshot FROM print_runs WHERE printer_id = 'x2d' AND status = 'active' ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+            if not row or not row[0]:
+                return {}
+            entries = json.loads(row[0])
+            if isinstance(entries, list) and entries and isinstance(entries[0], dict):
+                trays = entries[0].get("trays")
+                if isinstance(trays, dict):
+                    return trays
+    except (sqlite3.Error, ValueError):
+        return {}
+    return {}
+
+
+def _build_spool_row_for_slot(
+    slot_key: str,
+    grams: float,
+    seq: int,
+    spools: list,
+    start_trays: dict,
+    find_state,
+) -> dict:
+    """Resolve a single AMS/external slot into a print_spools row dict."""
+    extr = "right" if slot_key == "external_2" else "left"
+    sub = slot_key.replace("_", " ")
+    s = _find_spool_for_tray(spools, sub)
+    if not s and extr == "right":
+        s = _find_spool_for_tray(spools, "externalspool2")
+    if not s and isinstance(start_trays, dict):
+        st_ent = start_trays.get(slot_key)
+        if isinstance(st_ent, dict) and st_ent.get("spool_id") is not None:
+            want_sid = str(st_ent["spool_id"])
+            s = next((sp for sp in (spools or []) if str(sp.get("id")) == want_sid), None)
+            if s is None:
+                chex = str(st_ent.get("color_hex") or "").strip().lstrip("#")[:6].upper()
+                return {
+                    "seq": seq,
+                    "spool_id": int(st_ent["spool_id"]) if str(st_ent["spool_id"]).isdigit() else None,
+                    "filament_id": int(st_ent["filament_id"]) if str(st_ent.get("filament_id") or "").isdigit() else None,
+                    "filament_name": str(st_ent.get("name") or f"Spool #{want_sid}"),
+                    "material": str(st_ent.get("material") or "PLA").upper(),
+                    "color_hex": f"#{chex}" if len(chex) == 6 else "",
+                    "slot_key": slot_key,
+                    "extruder": extr,
+                    "grams": round(float(grams or 0.0), 2),
+                }
+    if s is None:
+        tray_obj = find_state("sensor", f"ams_1_{slot_key}", "") if slot_key.startswith("tray_") else {}
+        t_attrs = (tray_obj or {}).get("attributes") or {}
+        t_mat = str(t_attrs.get("type") or "").strip().upper() or "PLA"
+        t_col = str(t_attrs.get("color") or "").strip().lstrip("#")[:6].upper()
+        t_label = slot_key.replace("_", " ").title()
+        t_name = str(t_attrs.get("name") or "").strip()
+        return {
+            "seq": seq,
+            "spool_id": None,
+            "filament_id": None,
+            "filament_name": f"Unmapped {t_label}" + (f" ({t_name or t_mat})" if (t_name or t_mat) else ""),
+            "material": t_mat,
+            "color_hex": f"#{t_col}" if len(t_col) == 6 else "",
+            "slot_key": slot_key,
+            "extruder": extr,
+            "grams": round(float(grams or 0.0), 2),
+        }
+    sid_int = int(s["id"]) if s.get("id") is not None and str(s.get("id")).isdigit() else None
+    fil = s.get("filament") or {}
+    fid_raw = fil.get("id")
+    fid_int = int(fid_raw) if fid_raw is not None and str(fid_raw).isdigit() else None
+    cname = _format_filament_name(fil) or f"Spool #{sid_int or seq + 1}"
+    mat = str(fil.get("material") or "").strip().upper() or "PLA"
+    chex = str(fil.get("color_hex") or "").strip().lstrip("#")[:6].upper()
+    cal = extract_spool_calibration(s, extr)
+    return {
+        "seq": seq,
+        "spool_id": sid_int,
+        "filament_id": fid_int,
+        "filament_name": cname,
+        "material": mat,
+        "color_hex": f"#{chex}" if len(chex) == 6 else "",
+        "slot_key": slot_key,
+        "extruder": extr,
+        "grams": round(float(grams or 0.0), 2),
+        **cal,
+    }
+
+
+def _summarize_spool_rows(spool_rows: list[dict]) -> tuple[str, str, str]:
+    ids = [str(r["filament_id"]) for r in spool_rows if r.get("filament_id") is not None]
+    names = [str(r.get("filament_name") or "") for r in spool_rows if r.get("filament_name")]
+    sids = [str(r["spool_id"]) for r in spool_rows if r.get("spool_id") is not None]
+    clean_ids = ", ".join(ids) if len(ids) == len(spool_rows) else ", ".join(dict.fromkeys(ids))
+    return clean_ids, ", ".join(names), ", ".join(sids)
+
+
+def _estimate_cost_from_spool_rows(spool_rows: list[dict], spools: list) -> float:
+    by_sid = {str(s.get("id")): s for s in (spools or []) if s.get("id") is not None}
+    total = 0.0
+    for r in spool_rows or []:
+        g = float(r.get("grams") or 0.0)
+        if g <= 0:
+            continue
+        sp = by_sid.get(str(r.get("spool_id"))) if r.get("spool_id") is not None else None
+        total += g * _shared_spool_cpg(sp)
+    return round(total, 2)
+
+
+def _reconcile_ha_events_and_refills(
+    archive: dict | None,
+    start_ts: float | None,
+    end_ts: float | None,
+    spool_rows: list[dict],
+    spools: list,
+    start_trays: dict,
+    find_state,
+    final_progress_pct: float = 100.0,
+) -> tuple[list[dict], list[dict], bool]:
+    """Detect structured HA print events (AMS auto-refills & HMS) and split spool_rows if refilled."""
+    if not archive or not start_ts or not end_ts:
+        return spool_rows, [], False
+    try:
+        import ha_event_archive
+    except ImportError as exc:
+        print(f"[log_print] ha_event_archive unavailable: {exc}", file=sys.stderr)
+        return spool_rows, [], False
+
+    def _slot_spool_lookup(slot_key: str) -> int | None:
+        if isinstance(start_trays, dict):
+            ent = start_trays.get(slot_key)
+            if isinstance(ent, dict) and ent.get("spool_id") is not None and str(ent["spool_id"]).isdigit():
+                return int(ent["spool_id"])
+        sub = slot_key.replace("_", " ")
+        sp = _find_spool_for_tray(spools, sub)
+        if sp and sp.get("id") is not None and str(sp["id"]).isdigit():
+            return int(sp["id"])
+        return None
+
+    event_rows, refill_switches = ha_event_archive.detect_print_events_and_refills(
+        archive,
+        start_ts,
+        end_ts,
+        slot_spool_lookup=_slot_spool_lookup,
+        tz=LOCAL_TZ,
+    )
+    if not refill_switches:
+        return spool_rows, event_rows, False
+
+    def _build_for_slot(slot_key: str, grams: float, seq: int) -> dict:
+        return _build_spool_row_for_slot(slot_key, grams, seq, spools, start_trays, find_state)
+
+    updated_rows = ha_event_archive.apply_refills_to_spool_rows(
+        spool_rows,
+        refill_switches,
+        archive,
+        build_row_for_slot=_build_for_slot,
+        final_progress_pct=final_progress_pct,
+    )
+    return updated_rows, event_rows, True
+
+
 def _update_sqlite_enrichment(
     print_id: int,
     record: dict,
@@ -1878,6 +2091,7 @@ def _update_sqlite_enrichment(
     snap_file: pathlib.Path | None,
     spool_rows: list[dict] | None,
     expected_updated_at: str | None = None,
+    event_rows: list[dict] | None = None,
 ) -> None:
     db_path = _resolve_prints_db()
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
@@ -1888,8 +2102,10 @@ def _update_sqlite_enrichment(
         (covers_dir / f"{print_id}.png").write_bytes(cover_bytes)
         cover_rel = f"covers/{print_id}.png"
     snap_rel = snap_file.name if (snap_file and snap_file.exists()) else ""
+    ha_log_str = str(record.get("HA Event Log") or "")
 
     with contextlib.closing(sqlite3.connect(str(db_path), timeout=15)) as conn:
+        pcols = {r[1] for r in conn.execute("PRAGMA table_info(prints)").fetchall()}
         if expected_updated_at is not None:
             row_u = conn.execute("SELECT updated_at FROM prints WHERE id = ?", (int(print_id),)).fetchone()
             if row_u and str(row_u[0] or "") != str(expected_updated_at):
@@ -1909,10 +2125,16 @@ def _update_sqlite_enrichment(
                         int(print_id),
                     ),
                 )
+                if ha_log_str and "ha_event_log" in pcols:
+                    conn.execute(
+                        "UPDATE prints SET ha_event_log = CASE WHEN ha_event_log = '' THEN ? ELSE ha_event_log END WHERE id = ?",
+                        (ha_log_str, int(print_id)),
+                    )
+                if event_rows:
+                    _write_print_events_rows(conn, print_id, event_rows)
                 conn.commit()
                 print(f"[log_print] preserved user edit on Id={print_id}; updated artifacts only")
                 return
-        pcols = {r[1] for r in conn.execute("PRAGMA table_info(prints)").fetchall()}
         conn.execute(
             """
             UPDATE prints
@@ -1959,10 +2181,15 @@ def _update_sqlite_enrichment(
                 cal_updates.append(f"{col} = ?")
                 v = record.get(rkey)
                 cal_vals.append("" if v is None else str(v))
+        if ha_log_str and "ha_event_log" in pcols:
+            cal_updates.append("ha_event_log = ?")
+            cal_vals.append(ha_log_str)
         if cal_updates:
             cal_vals.append(int(print_id))
             conn.execute(f"UPDATE prints SET {', '.join(cal_updates)} WHERE id = ?", cal_vals)
         _write_print_spools_rows(conn, print_id, spool_rows)
+        if event_rows is not None:
+            _write_print_events_rows(conn, print_id, event_rows)
         conn.commit()
 
 
@@ -2581,6 +2808,19 @@ def main():
             record["Notes"] = f"{cur_n} | {cam_note}" if cur_n else cam_note
 
     spool_rows_final = spool_rows
+    event_rows_final: list[dict] | None = None
+    start_trays_snap = _load_start_trays_snapshot(run_key)
+    ha_archive_obj = None
+    if start_ts and end_ts:
+        try:
+            import ha_event_archive
+            ha_archive_obj = ha_event_archive.fetch_print_ha_archive(
+                ha_get, PRINTER_PREFIX, start_ts, end_ts, timeout=8
+            )
+            if ha_archive_obj:
+                record["HA Event Log"] = json.dumps(ha_archive_obj, separators=(",", ":"))
+        except (ImportError, OSError, urllib.error.URLError, ValueError, KeyError) as exc:
+            print(f"[log_print] warning: HA event archive skipped for Id={new_id}: {exc}", file=sys.stderr)
     try:
         plate_idx = _extract_plate_index(gcode_file)
         if fetch_latest_3mf is _ORIG_FETCH_LATEST_3MF:
@@ -2635,6 +2875,21 @@ def main():
             states, find_state, spools, used_left, used_right, left_w, right_w,
             filament_grams_hints=per_fil_grams,
         )
+        spool_rows, event_rows_final, did_refill = _reconcile_ha_events_and_refills(
+            ha_archive_obj,
+            start_ts,
+            end_ts,
+            spool_rows,
+            spools,
+            start_trays_snap,
+            find_state,
+            final_progress_pct=prog_pct if prog_pct > 0 else (100.0 if status == "Success" else 0.0),
+        )
+        if did_refill:
+            filament_ids, filament_names, spool_ids = _summarize_spool_rows(spool_rows)
+            est_cost = _estimate_cost_from_spool_rows(spool_rows, spools)
+        else:
+            est_cost = estimate_filament_cost(states, find_state, weight, left_w, right_w, spools=spools)
         if initial_planned_w <= 0 and len([r for r in spool_rows if r.get("extruder") == "left"]) > 1:
             left_hints = [h for h in (per_fil_grams or []) if h[1] == "left" and h[2] > 0]
             if not left_hints:
@@ -2648,7 +2903,7 @@ def main():
             auto_note = _append_review_note(auto_note, f"spool swap mid-print on {', '.join(swap_descs)}; confirm split")
         record.update({
             "Filament Weight (g)": weight,
-            "Filament Cost ($)": estimate_filament_cost(states, find_state, weight, left_w, right_w, spools=spools),
+            "Filament Cost ($)": est_cost,
             "Left Nozzle": left_noz_sel if used_left else "",
             "Right Nozzle": right_noz_sel if used_right else "",
             "Left Weight (g)": left_w,
@@ -2701,7 +2956,10 @@ def main():
             spools = fetch_spoolman_spools() or spools
 
     try:
-        _update_sqlite_enrichment(new_id, record, None, None, spool_rows, expected_updated_at=insert_updated_at)
+        _update_sqlite_enrichment(
+            new_id, record, None, None, spool_rows,
+            expected_updated_at=insert_updated_at, event_rows=event_rows_final,
+        )
     except Exception as exc:
         print(f"[log_print] warning: enrichment update failed for Id={new_id} (core row safe): {exc}", file=sys.stderr)
 

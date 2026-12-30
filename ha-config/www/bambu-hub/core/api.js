@@ -5,7 +5,7 @@ import {
   binaryValueAtPoints,
 } from "./util.js";
 
-const _tlCache = { ts: 0, data: null, promise: null };
+const _tlCache = { ts: 0, data: null, promise: null, stale: false, error: "" };
 const _qCache = { ts: 0, data: null, promise: null };
 const _histCache = new Map();
 const _piCache = { ts: 0, piHealth: null, stackVer: null, promise: null };
@@ -155,19 +155,24 @@ export function setApiHass(hass) {
   if (hass?.auth) _activeHass = hass;
 }
 
-async function _fetchAuthedFeedOrLocal(hass, vaultPath, localPath, fallback) {
+async function _fetchAuthedFeedChecked(hass, vaultPath, localPath) {
   const h = hass || _activeHass;
   if (h?.auth) {
     try {
       const vr = await vaultFetch(h, vaultPath, { cache: "no-store" });
-      if (vr.ok) return await vr.json();
+      if (vr.ok) return { ok: true, data: await vr.json() };
     } catch (_) {}
   }
   try {
     const lr = await fetch(localPath, { cache: "no-store" });
-    if (lr.ok) return await lr.json();
+    if (lr.ok) return { ok: true, data: await lr.json() };
   } catch (_) {}
-  return fallback;
+  return { ok: false, data: null };
+}
+
+async function _fetchAuthedFeedOrLocal(hass, vaultPath, localPath, fallback) {
+  const res = await _fetchAuthedFeedChecked(hass, vaultPath, localPath);
+  return res.ok ? res.data : fallback;
 }
 
 export async function loadPrintTimeline(force = false, hass = null) {
@@ -176,11 +181,25 @@ export async function loadPrintTimeline(force = false, hass = null) {
   if (!force && _tlCache.promise) return _tlCache.promise;
   const bust = force ? now : Math.floor(now / 5000);
   _tlCache.promise = Promise.all([
-    _fetchAuthedFeedOrLocal(hass, `/api/timeline?t=${bust}`, `/local/print_timeline.json?t=${bust}`, { prints: [] }),
+    _fetchAuthedFeedChecked(hass, `/api/timeline?t=${bust}`, `/local/print_timeline.json?t=${bust}`),
     _fetchAuthedFeedOrLocal(hass, `/api/projects/index?t=${bust}`, `/local/print_projects.json?t=${bust}`, {}),
     _fetchAuthedFeedOrLocal(hass, `/api/links/index?t=${bust}`, `/local/print_links.json?t=${bust}`, {}),
-  ]).then(([d, projIdx, linksData]) => {
-    const data = d && Array.isArray(d.prints) ? d : { prints: [] };
+  ]).then(([tlRes, projIdx, linksData]) => {
+    const valid = tlRes.ok && tlRes.data && Array.isArray(tlRes.data.prints);
+    const prevPrints = Array.isArray(_tlCache.data?.prints) ? _tlCache.data.prints : [];
+    const suspiciousEmpty = valid && tlRes.data.prints.length === 0 && prevPrints.length > 0;
+    if (!valid || suspiciousEmpty) {
+      const errMsg = suspiciousEmpty
+        ? "Timeline returned empty — keeping cached history"
+        : "Could not refresh print history — retrying";
+      _tlCache.stale = true;
+      _tlCache.error = errMsg;
+      if (_tlCache.data) {
+        return { ..._tlCache.data, stale: true, error: errMsg };
+      }
+      return { prints: [], stale: true, error: errMsg };
+    }
+    const data = tlRes.data;
     const pmap = projIdx && typeof projIdx === "object" ? projIdx : {};
     const mwMap = linksData?.makerworld && typeof linksData.makerworld === "object" ? linksData.makerworld : {};
     data.master_files = Array.isArray(linksData?.master_files) ? linksData.master_files : [];
@@ -192,8 +211,12 @@ export async function loadPrintTimeline(force = false, hass = null) {
         p.makerworld_title = mw.design_title || "";
       }
     });
+    data.stale = false;
+    data.error = "";
     _tlCache.data = data;
     _tlCache.ts = Date.now();
+    _tlCache.stale = false;
+    _tlCache.error = "";
     return _tlCache.data;
   }).finally(() => {
     _tlCache.promise = null;
@@ -536,6 +559,15 @@ export async function loadSpoolmanInventory(hass) {
   return data;
 }
 
+export function isSpoolLocationLoaded(location, activeTray = "") {
+  if (String(activeTray || "").trim()) return true;
+  const loc = String(location || "").trim().toLowerCase();
+  if (!loc || loc === "unassigned") return false;
+  if (/\btray\s*[1-4]\b/.test(loc) || /\bexternal\s*2?\b/.test(loc)) return true;
+  if (/\bender\b|\bs1\+|\bs1\s*plus\b|\bs1_plus\b/.test(loc)) return true;
+  return false;
+}
+
 // Full active-spool list for cards that read the capped HA sensor attribute.
 // When the sensor list is trimmed (HA drops attributes > 16 KB), fall back to
 // the uncapped vault feed (same source as the Spool Shelf), cached 20 s.
@@ -552,7 +584,7 @@ export function getFullSpools(hass, onUpdate) {
       .then((data) => {
         _fullSpoolCache.spools = (data?.spools || [])
           .filter((sp) => !sp.archived)
-          .map((sp) => ({ ...sp, assigned: Boolean(sp.tray_key) || Boolean(sp.location && sp.location !== "Unassigned") }));
+          .map((sp) => ({ ...sp, assigned: Boolean(sp.tray_key) || isSpoolLocationLoaded(sp.location, sp.active_tray) }));
       })
       .catch(() => {})
       .finally(() => {

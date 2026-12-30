@@ -13,8 +13,16 @@ import {
   loadPrintTimeline,
 } from "../core/api.js";
 import {
+  formatSpanLabel,
+  getAnalyticsSpan,
+  isInWindow,
+  onAnalyticsSpanChange,
+  resolveWindow,
+} from "../core/analytics-span.js";
+import {
   getPrinterFilter,
   matchesPrinterFilter,
+  normalizePrinterId,
   onPrinterFilterChange,
 } from "../core/printer-filter.js";
 
@@ -41,6 +49,34 @@ ha-card { width: calc(100% - 24px) !important; max-width: calc(100% - 24px) !imp
  * 10. <bambu-breakdown-v4> — Clean Industrial Filaments, Materials, Duration
  *     & Nozzle Lifetime Bars (replaces ugly markdown tables)
  * ========================================================================= */
+/** Aggregate X2D Left vs Right extruder totals from left_g/right_g only (STAT-4). */
+export function computeX2dNozzleSides(prints) {
+  const left = { nozzle: "Left", prints: 0, grams: 0, hours: 0 };
+  const right = { nozzle: "Right", prints: 0, grams: 0, hours: 0 };
+  for (const pr of Array.isArray(prints) ? prints : []) {
+    if (normalizePrinterId(pr?.printer_id) !== "x2d") continue;
+    const lg = Math.max(0, Number(pr?.left_g || 0));
+    const rg = Math.max(0, Number(pr?.right_g || 0));
+    const tot = lg + rg;
+    if (tot <= 0) continue;
+    const h = Math.max(0, Number(pr?.duration_mins || 0)) / 60;
+    if (lg > 0) {
+      left.prints += 1;
+      left.grams += lg;
+      left.hours += h * (lg / tot);
+    }
+    if (rg > 0) {
+      right.prints += 1;
+      right.grams += rg;
+      right.hours += h * (rg / tot);
+    }
+  }
+  return {
+    left: { ...left, grams: Math.round(left.grams * 10) / 10, hours: Math.round(left.hours * 10) / 10 },
+    right: { ...right, grams: Math.round(right.grams * 10) / 10, hours: Math.round(right.hours * 10) / 10 },
+  };
+}
+
 /** 11E.4: summarize timeline `prints[].pauses` (schema v5) for the Interruptions panel. */
 export function summarizePauses(prints) {
   const list = Array.isArray(prints) ? prints : [];
@@ -58,8 +94,8 @@ export function summarizePauses(prints) {
   for (const z of all) {
     lostS += Number(z?.s) || 0;
     let pct = z?.pct;
-    if ((pct === null || pct === undefined) && z?.layer != null && z?.layers) pct = (100 * Number(z.layer)) / Number(z.layers);
-    if (Number.isFinite(Number(pct))) buckets[Math.min(9, Math.max(0, Math.floor(Number(pct) / 10)))]++;
+    if ((pct === null || pct === undefined || pct === "") && z?.layer != null && z?.layers) pct = (100 * Number(z.layer)) / Number(z.layers);
+    if (pct !== null && pct !== undefined && pct !== "" && Number.isFinite(Number(pct))) buckets[Math.min(9, Math.max(0, Math.floor(Number(pct) / 10)))]++;
     const key = String(z?.reason || z?.hms || z?.err || "unlabeled").trim() || "unlabeled";
     reasons.set(key, (reasons.get(key) || 0) + 1);
   }
@@ -77,15 +113,21 @@ export function summarizePauses(prints) {
 export class BambuBreakdownCard extends BambuBaseCard {
   constructor() {
     super();
+    const savedSpan = getAnalyticsSpan();
     this._tipTitles = true;
     this._hass = null;
     this._lastSig = "";
     this._allPrints = [];
-    this._rangeDays = 0;
-    this._dateFrom = "";
-    this._dateTo = "";
+    this._printsLoaded = false;
+    this._tlVersion = 0;
+    this._lastStatsUpd = "";
+    this._lastStatsCost = "";
+    this._rangeDays = savedSpan.rangeDays;
+    this._dateFrom = savedSpan.dateFrom;
+    this._dateTo = savedSpan.dateTo;
     this._printerFilter = getPrinterFilter();
     this._unsubPf = null;
+    this._unsubSpan = null;
   }
   setConfig(config) { this._config = config || {}; getTagPresets(this._config); }
   getCardSize() { return 6; }
@@ -97,24 +139,27 @@ export class BambuBreakdownCard extends BambuBaseCard {
       this._render();
     });
     if (this.parentElement?.tagName === "HUI-CARD") this.parentElement.style.height = "100%";
-    this._onTagsUpdated = () => this._refreshLiveTags();
-    this._onAnSpan = (ev) => {
-      const d = ev.detail || {};
-      this._rangeDays = Number.isFinite(d.rangeDays) ? d.rangeDays : 0;
-      this._dateFrom = this._rangeDays === -1 ? (d.dateFrom || "") : "";
-      this._dateTo = this._rangeDays === -1 ? (d.dateTo || "") : "";
+    this._onTagsUpdated = () => this._refreshLiveTags(true);
+    this._onPrintUpdated = () => this._refreshLiveTags(true);
+    this._unsubSpan = onAnalyticsSpanChange((d) => {
+      this._rangeDays = d.rangeDays;
+      this._dateFrom = d.dateFrom;
+      this._dateTo = d.dateTo;
       this._lastSig = "";
       this._render();
-    };
+    });
+    const saved = getAnalyticsSpan();
+    this._rangeDays = saved.rangeDays;
+    this._dateFrom = saved.dateFrom;
+    this._dateTo = saved.dateTo;
     this.listen(window, "bambu-tags-updated", this._onTagsUpdated);
-    this.listen(window, "bambu-analytics-span", this._onAnSpan);
-    this._refreshLiveTags();
+    this.listen(window, "bambu-print-updated", this._onPrintUpdated);
+    this._refreshLiveTags(false);
   }
   disconnectedCallback() {
     if (typeof this._unsubPf === "function") { this._unsubPf(); this._unsubPf = null; }
+    if (typeof this._unsubSpan === "function") { this._unsubSpan(); this._unsubSpan = null; }
     super.disconnectedCallback();
-    if (this._onTagsUpdated) window.removeEventListener("bambu-tags-updated", this._onTagsUpdated);
-    if (this._onAnSpan) window.removeEventListener("bambu-analytics-span", this._onAnSpan);
   }
   _computeStatsFromPrints(prints) {
     const tagMap = {}, filMap = {}, matMap = {}, nozMap = {};
@@ -195,7 +240,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
     }
     const tagStats = Object.values(tagMap).map((v) => ({
       tag: v.tag, prints: v.prints,
-      success_rate: (v.ok + v.fail) ? Math.round((1000 * v.ok) / (v.ok + v.fail)) / 10 : 100,
+      success_rate: (v.ok + v.fail) ? Math.round((1000 * v.ok) / (v.ok + v.fail)) / 10 : null,
       grams: Math.round(v.grams * 10) / 10,
       cost: Math.round(v.cost * 100) / 100,
       hours: Math.round(v.hours * 10) / 10,
@@ -204,7 +249,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
     const fils = Object.values(filMap).map((v) => ({
       filament: v.filament, color: v.color, prints: v.prints,
       grams: Math.round(v.grams * 10) / 10,
-      success_rate: (v.ok + v.fail) ? Math.round((1000 * v.ok) / (v.ok + v.fail)) / 10 : 100,
+      success_rate: (v.ok + v.fail) ? Math.round((1000 * v.ok) / (v.ok + v.fail)) / 10 : null,
     })).sort((a, b) => b.grams - a.grams);
     const mats = Object.values(matMap).map((v) => ({
       material: v.material, prints: v.prints, grams: Math.round(v.grams * 10) / 10,
@@ -214,24 +259,36 @@ export class BambuBreakdownCard extends BambuBaseCard {
     })).sort((a, b) => b.grams - a.grams);
     return { tagStats, fils, mats, durs: durBuckets, nozs, totG: Math.round(totG * 10) / 10, totP: prints.length };
   }
-  async _refreshLiveTags() {
+  async _refreshLiveTags(force = false) {
     try {
-      const data = await loadPrintTimeline();
+      const data = await loadPrintTimeline(force);
       this._allPrints = Array.isArray(data.prints) ? data.prints : [];
+      this._printsLoaded = true;
+      this._tlVersion = Number(data.generated_ms || 0) || (this._tlVersion + 1);
       this._liveTagStats = this._computeStatsFromPrints(this._allPrints).tagStats;
       this._lastSig = "";
       this._render();
     } catch (e) {}
   }
-  set hass(hass) { this._hass = hass; this._render();
-    syncThemeClass(this.shadowRoot?.querySelector("ha-card"), hass); }
+  set hass(hass) {
+    const s = hass?.states?.["sensor.x2d_print_log_stats"];
+    const nextUpd = s?.last_updated || "";
+    const nextCost = String(s?.attributes?.total_cost ?? "");
+    const changed = Boolean((nextUpd && nextUpd !== this._lastStatsUpd && this._lastStatsUpd !== "") || (nextCost !== this._lastStatsCost && this._lastStatsCost !== ""));
+    if (nextUpd) this._lastStatsUpd = nextUpd;
+    if (nextCost) this._lastStatsCost = nextCost;
+    this._hass = hass;
+    if (changed) this._refreshLiveTags(true);
+    this._render();
+    syncThemeClass(this.shadowRoot?.querySelector("ha-card"), hass);
+  }
 
   _render() {
     if (!this._hass) return;
     const s = this._hass.states["sensor.x2d_print_log_stats"];
     if (!s) return;
     const a = s.attributes || {};
-    const isFiltered = (this._rangeDays !== 0 || this._printerFilter !== "all") && this._allPrints.length > 0;
+    const usePrints = this._printsLoaded || this._allPrints.length > 0;
     let fils = a.filament_stats || [];
     let mats = a.material_stats || [];
     let durs = a.duration_buckets || [];
@@ -239,19 +296,16 @@ export class BambuBreakdownCard extends BambuBaseCard {
     let tagStats = (this._liveTagStats && this._liveTagStats.length) ? this._liveTagStats : (a.tag_stats || []);
     let dispPrints = Number(s.state || 0);
     let dispGrams = Number(a.total_grams || 0);
-    let rangeLabel = "ALL TIME";
+    let dispCost = Number(a.total_cost || 0);
+    const rangeLabel = formatSpanLabel(this._rangeDays, this._dateFrom, this._dateTo, this._printerFilter);
 
     let pausePrints = this._allPrints;
-    if (isFiltered) {
-      const winEnd = (this._rangeDays === -1 && this._dateTo) ? new Date(this._dateTo + "T23:59:59.999").getTime() : Date.now();
-      const winStart = (this._rangeDays === -1 && this._dateFrom)
-        ? new Date(this._dateFrom + "T00:00:00").getTime()
-        : (this._rangeDays > 0 ? winEnd - this._rangeDays * 86400000 : 0);
+    if (usePrints) {
+      const win = resolveWindow(this._rangeDays, this._dateFrom, this._dateTo);
       const fPrints = this._allPrints.filter((pr) => {
         if (!matchesPrinterFilter(pr.printer_id, this._printerFilter)) return false;
         if (this._rangeDays === 0) return true;
-        const ts = Number(pr.start_ms || pr.end_ms || 0);
-        return ts >= winStart && ts <= winEnd;
+        return isInWindow(pr.start_ms || pr.end_ms || 0, win);
       });
       pausePrints = fPrints;
       const comp = this._computeStatsFromPrints(fPrints);
@@ -262,15 +316,15 @@ export class BambuBreakdownCard extends BambuBaseCard {
       tagStats = comp.tagStats;
       dispPrints = comp.totP;
       dispGrams = comp.totG;
-      rangeLabel = this._rangeDays === -1 ? `${this._dateFrom || "…"} → ${this._dateTo || "…"}` : `LAST ${this._rangeDays}D`;
+      dispCost = Math.round(fPrints.reduce((acc, pr) => acc + (Number(pr.cost) || 0), 0) * 100) / 100;
     }
     const presets = getTagPresets(this._config);
     const pA = presets[0] || { name: "Preset 1", color: "#C084FC" };
     const pB = presets[1] || { name: "Preset 2", color: "#FDBA74" };
     const palA = getTagPalette(pA.name, presets);
     const palB = getTagPalette(pB.name, presets);
-    const statA = tagStats.find((t) => t.tag.toLowerCase() === pA.name.toLowerCase()) || { tag: pA.name, prints: 0, cost: 0, grams: 0, hours: 0, avg_cost: 0, success_rate: 0 };
-    const statB = tagStats.find((t) => t.tag.toLowerCase() === pB.name.toLowerCase()) || { tag: pB.name, prints: 0, cost: 0, grams: 0, hours: 0, avg_cost: 0, success_rate: 0 };
+    const statA = tagStats.find((t) => t.tag.toLowerCase() === pA.name.toLowerCase()) || { tag: pA.name, prints: 0, cost: 0, grams: 0, hours: 0, avg_cost: 0, success_rate: null };
+    const statB = tagStats.find((t) => t.tag.toLowerCase() === pB.name.toLowerCase()) || { tag: pB.name, prints: 0, cost: 0, grams: 0, hours: 0, avg_cost: 0, success_rate: null };
 
     const splitRow = (label, gv, pv, fmt, totOverride = null, showShare = true) => {
       const tot = (gv || 0) + (pv || 0);
@@ -341,7 +395,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
     const totG = Math.max(1, Number(dispGrams || 0));
     const totP = Math.max(1, Number(dispPrints || 0));
 
-    const sig = `${this._rangeDays}:${this._dateFrom}:${this._dateTo}:${dispPrints}:${dispGrams}:${fils.length}:${nozs.length}:${JSON.stringify(tagStats)}`;
+    const sig = `${this._printerFilter}:${this._rangeDays}:${this._dateFrom}:${this._dateTo}:${this._tlVersion}:${dispPrints}:${dispGrams}:${dispCost}:${fils.length}:${nozs.length}:${JSON.stringify(tagStats)}`;
     if (sig === this._lastSig) return;
     this._lastSig = sig;
 
@@ -393,14 +447,15 @@ export class BambuBreakdownCard extends BambuBaseCard {
                 const sidArr = [...(filSpoolIds.get(String(f.filament || "").trim()) || [])].sort((a, b) => Number(a) - Number(b));
                 const sidTag = sidArr.length ? sidArr.map((x) => `#${x}`).join(", ") : "";
                 const tipHead = sidTag ? `${f.filament} (${sidTag})` : f.filament;
+                const rateStr = f.success_rate == null ? "n/a" : `${f.success_rate}%`;
                 return `
-                <div class="bar-item" data-tip="${escHtml(tipHead)}\n${f.grams} g (${pctTot}% of total)\n${f.prints ?? "?"} prints · ${f.success_rate}% success">
+                <div class="bar-item" data-tip="${escHtml(tipHead)}\n${f.grams} g (${pctTot}% of total)\n${f.prints ?? "?"} prints · ${rateStr} success">
                   <div class="bar-top">
                     <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:visible;white-space:normal;overflow-wrap:break-word;">
                       <span class="leg-swatch" style="background:${pc.bg};border:1px solid ${pc.borderColor};"></span>
                       <b>${escHtml(f.filament)}${sidTag ? ` <span style="font-weight:500;opacity:0.75;">(${escHtml(sidTag)})</span>` : ""}</b>
                     </span>
-                    <span style="color:var(--secondary-text-color, #8B939F);white-space:nowrap;">${f.grams}g (${pctTot}%) · ${f.success_rate}%</span>
+                    <span style="color:var(--secondary-text-color, #8B939F);white-space:nowrap;">${f.grams}g (${pctTot}%) · ${rateStr}</span>
                   </div>
                   <div class="bar-track" style="background:rgba(128,128,128,0.16);"><div class="bar-fill" style="width:${w}%;background:${pc.bg};border:1px solid ${pc.borderColor};box-sizing:border-box;"></div></div>
                 </div>
@@ -559,11 +614,12 @@ export class BambuBreakdownCard extends BambuBaseCard {
             <div style="font-size:var(--bh-fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--secondary-text-color,#9AA3B0);margin-bottom:4px;">5-Axis Profile Radar</div>
             ${radarSvg}
           </div>
-          <div class="bd-col" style="display:flex;flex-direction:column;justify-content:space-between;">
-            <div style="font-size:var(--bh-fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--secondary-text-color,#9AA3B0);margin-bottom:4px;">Nozzle Profile (Left vs Right)</div>
+          ${this._printerFilter === "ender_s1_plus" ? "" : `<div class="bd-col" style="display:flex;flex-direction:column;justify-content:space-between;">
+            <div style="font-size:var(--bh-fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--secondary-text-color,#9AA3B0);margin-bottom:4px;">X2D Nozzle Side (Left vs Right)</div>
             ${(() => {
-              const lN = nozs.find((n) => /left/i.test(n.nozzle || "")) || nozs[0] || { nozzle: "Left", prints: 0, grams: 0, hours: 0 };
-              const rN = nozs.find((n) => /right/i.test(n.nozzle || "")) || nozs[1] || { nozzle: "Right", prints: 0, grams: 0, hours: 0 };
+              const sides = computeX2dNozzleSides(pausePrints);
+              const lN = sides.left;
+              const rN = sides.right;
               const nAxes = [
                 { k: "prints", lbl: "Prints" },
                 { k: "grams", lbl: "Weight g" },
@@ -585,7 +641,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
               return `<div id="noz-wrap" style="position:relative;display:flex;justify-content:center;"><svg viewBox="0 0 220 176" style="width:100%;max-width:240px;height:auto;display:block;margin:0 auto;">${grid}<polygon points="${pts(lN)}" fill="rgba(56,189,248,0.22)" stroke="#38BDF8" stroke-width="1.8"/><polygon points="${pts(rN)}" fill="rgba(245,158,11,0.22)" stroke="#F59E0B" stroke-width="1.8"/>${axSvg}</svg><div id="noz-tt" style="display:none;position:absolute;pointer-events:none;z-index:20;background:var(--bh-tooltip-bg,rgba(17,20,25,0.96));color:var(--bh-text,#EEF2F6);border:1px solid var(--bh-border-strong,rgba(255,255,255,0.18));border-radius:4px;padding:6px 9px;font-size:var(--bh-fs-sm);box-shadow:var(--bh-tooltip-shadow,0 8px 24px rgba(0,0,0,0.65));min-width:125px;"></div></div>
               <div style="display:flex;justify-content:center;gap:12px;font-size:var(--bh-fs-xs);font-weight:700;margin-top:4px;"><span style="color:#38BDF8;">● Left (${lN.prints || 0})</span><span style="color:#F59E0B;">● Right (${rN.prints || 0})</span></div>`;
             })()}
-          </div>
+          </div>`}
           <div class="bd-col" style="display:flex;flex-direction:column;justify-content:space-between;">
             <div style="font-size:var(--bh-fs-sm);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--secondary-text-color,#9AA3B0);margin-bottom:4px;">Top Materials (${escHtml(mats[0]?.material || "—")} vs ${escHtml(mats[1]?.material || "—")})</div>
             ${(() => {

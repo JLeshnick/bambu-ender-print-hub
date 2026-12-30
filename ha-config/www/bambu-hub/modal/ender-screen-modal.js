@@ -21,9 +21,10 @@ import {
   isEnderPrintActive,
   setEnderActiveSpool,
 } from "../core/spool-shelf-shared.js";
+import { mountModalShell } from "../core/modal-shell.js";
 
 let _activeEnderScreenModal = null;
-let _enderScreenEscHandler = null;
+let _activeEnderScreenShell = null;
 
 function resolveTelemetryTag() {
   try {
@@ -54,10 +55,8 @@ export function closeEnderScreenModal() {
   if (_activeEnderScreenModal && typeof _activeEnderScreenModal._bhCleanup === "function") {
     try { _activeEnderScreenModal._bhCleanup(); } catch (_) {}
   }
-  if (_enderScreenEscHandler) {
-    window.removeEventListener("keydown", _enderScreenEscHandler);
-    _enderScreenEscHandler = null;
-  }
+  const shell = _activeEnderScreenShell;
+  _activeEnderScreenShell = null;
   if (_activeEnderScreenModal) {
     try {
       const tel = _activeEnderScreenModal.querySelector("#esm-telemetry-slot > *");
@@ -66,6 +65,7 @@ export function closeEnderScreenModal() {
     _activeEnderScreenModal.remove();
     _activeEnderScreenModal = null;
   }
+  if (shell) shell.unmount();
 }
 
 export function updateEnderScreenModal(hass) {
@@ -682,6 +682,11 @@ export function openEnderScreenModal(hass, opts = {}) {
     }, { light: isLightTheme(curHass) });
   });
 
-  _enderScreenEscHandler = (ev) => { if (ev.key === "Escape") closeEnderScreenModal(); };
-  window.addEventListener("keydown", _enderScreenEscHandler);
+  _activeEnderScreenShell = mountModalShell({
+    key: "ender-screen",
+    hostEl: overlay,
+    backdropEl: overlay,
+    focusEl: overlay.querySelector("#esm-close"),
+    onRequestClose: () => closeEnderScreenModal(),
+  });
 }

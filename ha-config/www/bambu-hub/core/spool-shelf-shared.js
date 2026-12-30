@@ -855,7 +855,7 @@ function _groupKeyForSpool(s, groupKey, hass) {
     const x2d = getX2dTrayBySpool(hass).get(Number(s.id));
     const onEnder = getEnderActiveSpoolId(hass) === Number(s.id);
     if (onEnder) return "Ender S1+";
-    if (x2d) return `X2D (${x2d})`;
+    if (x2d) return "X2D";
     return String(s.location || "Shelf").trim() || "Shelf";
   }
   return String(s.material || "Other").trim().toUpperCase() || "Other";
@@ -925,8 +925,18 @@ export function renderSharedShelfInnerHtml(allSpools, state, hass, titleText = "
     if (!groups.has(gk)) groups.set(gk, []);
     groups.get(gk).push(s);
   }
-  const otherKeys = [...groups.keys()].filter((k) => k !== "Active on Printer").sort((a, b) => a.localeCompare(b));
-  const groupKeys = groups.has("Active on Printer") ? ["Active on Printer", ...otherKeys] : otherKeys;
+  const printerRank = (k) => {
+    if (k === "Active on Printer") return 0;
+    if (k === "X2D") return 1;
+    if (k === "Ender S1+") return 2;
+    if (k === "Unassigned" || k === "Shelf") return 4;
+    return 3;
+  };
+  const groupKeys = [...groups.keys()].sort((a, b) => {
+    const ra = printerRank(a);
+    const rb = printerRank(b);
+    return ra !== rb ? ra - rb : a.localeCompare(b);
+  });
   const armedId = opts.armedSpoolId ? Number(opts.armedSpoolId) : null;
   const advice = shelfAdvice(allSpools);
   const advCount = (advice.reorder?.length || 0) + (advice.gaps?.length || 0);

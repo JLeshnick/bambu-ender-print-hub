@@ -25,6 +25,7 @@ import {
 } from "../core/util.js";
 import { openCameraModal, updateCameraModal } from "../modal/camera-modal.js";
 import { openScreenModal, updateScreenModal } from "../modal/screen-modal.js";
+import { updatePrintModal } from "../modal/print-modal.js";
 import { getLiveChamber3DPreview, getLiveChamber3DMeta } from "../core/chamber-live-3d.js";
 import { spoolFamily, spoolHueKey } from "../core/color.js";
 import { BED_OCCUPIED_ENTITY } from "../core/preflight.js";
@@ -618,6 +619,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
     this._hass = hass;
     updateCameraModal(hass);
     updateScreenModal(hass);
+    updatePrintModal(hass);
     if (!this._preloadedInv && hass) {
       this._preloadedInv = true;
       this._ensureInventory(false);
@@ -1357,6 +1359,9 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       invCount: this._invSpools.length,
       invSig: this._invSpools.map((s) => `${s.id}:${s.tray_key || ""}:${s.remaining_g}`).join(","),
       invMat: this._shelfState.mat,
+      invGroup: this._shelfState.group,
+      invSort: this._shelfState.sort,
+      invShowEmpty: this._shelfState.showEmpty,
       armed: this._armedSpoolId,
       busy: this._busy,
       bays: bays.map((b) => [b.label, b.pct, b.remG, b.primaryCol, b.isFeeding, b.syncConflict, b.syncStale, b.spoolId]),
@@ -1660,7 +1665,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       else if (Array.isArray(ti.filamentColors)) activeCols.push(...ti.filamentColors);
       live3dUrl = getLiveChamber3DPreview({
         hass: this._hass,
-        printId: "LIVE",
+        printId: "live",
         taskName: (live?.name && live.name !== "Active Print") ? live.name : (ti.taskName || ""),
         gcodeFile: ti.gcodeFile || "",
         currentLayer: live?.curLayer || 0,
@@ -1947,6 +1952,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
         onRerender: (rf) => {
           this._syncFromSharedStore();
           this._lastSig = "";
+          this._lastStructSig = "";
           this._lastShelfSig = "";
           this._render();
           if (rf) {

@@ -414,12 +414,32 @@ try {
       ams._toggleShelf(false);
       await new Promise((r) => setTimeout(r, 400));
     }
+    // Verify toggling X2D Spool Shelf Empty filter button re-renders immediately (no stale _lastStructSig skip)
+    let filterRerenderOk = true;
+    if (ams) {
+      ams._toggleShelf(true);
+      await new Promise((r) => setTimeout(r, 420));
+      const emptyBtn = ams.shadowRoot?.querySelector("[data-sh-empty]");
+      if (emptyBtn) {
+        const beforeActive = emptyBtn.classList.contains("active");
+        emptyBtn.click();
+        await new Promise((r) => setTimeout(r, 40));
+        const afterBtn = ams.shadowRoot?.querySelector("[data-sh-empty]");
+        const afterActive = afterBtn?.classList.contains("active");
+        filterRerenderOk = afterActive !== beforeActive;
+        if (afterActive !== beforeActive) afterBtn.click();
+        await new Promise((r) => setTimeout(r, 40));
+      }
+      ams._toggleShelf(false);
+      await new Promise((r) => setTimeout(r, 400));
+    }
     return {
-      ok: errorBorder === "rgb(224, 82, 82)" && badgeOk && toastVisible && overrideOk,
+      ok: errorBorder === "rgb(224, 82, 82)" && badgeOk && toastVisible && overrideOk && filterRerenderOk,
       errorBorder,
       badgeOk,
       toastVisible,
       overrideOk,
+      filterRerenderOk,
     };
   });
   if (!c3Check.ok) throw new Error("Commit 3 shelf checks failed: " + JSON.stringify(c3Check));

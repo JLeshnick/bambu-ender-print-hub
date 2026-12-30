@@ -63,6 +63,9 @@ command_line:
         - material_stats
         - filament_stats
         - duration_buckets
+        - stale
+        - error
+        - stale_since
   - sensor:
       name: Spoolman Inventory Stats
       unique_id: spoolman_inventory_stats
@@ -80,6 +83,9 @@ command_line:
         - tray_pcts
         - tray_slots
         - spools
+        - stale
+        - error
+        - stale_since
   - sensor:
       name: Stack Backup Status
       unique_id: stack_backup_status

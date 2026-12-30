@@ -7,10 +7,11 @@ import {
   isLightTheme,
   mdiIcon,
 } from "../core/util.js";
+import { mountModalShell } from "../core/modal-shell.js";
 import { openPrintModal } from "./print-modal.js";
 
 let _activeCamModal = null;
-let _camEscHandler = null;
+let _activeCamShell = null;
 let _camPollTimer = null;
 
 export function closeCameraModal() {
@@ -18,10 +19,8 @@ export function closeCameraModal() {
     clearTimeout(_camPollTimer);
     _camPollTimer = null;
   }
-  if (_camEscHandler) {
-    window.removeEventListener("keydown", _camEscHandler);
-    _camEscHandler = null;
-  }
+  const shell = _activeCamShell;
+  _activeCamShell = null;
   if (_activeCamModal) {
     const img = _activeCamModal.querySelector("img.bh-cam-feed");
     if (img) {
@@ -32,6 +31,7 @@ export function closeCameraModal() {
     _activeCamModal.remove();
     _activeCamModal = null;
   }
+  if (shell) shell.unmount();
 }
 
 export function updateCameraModal(hass) {
@@ -48,6 +48,12 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
   const p = prefix || PREFIX_DEFAULT;
   const camEid = `camera.${p}_camera`;
   const light = isLightTheme(hass);
+  const MIN_FRAME_INTERVAL_MS = 250;
+  const STALE_AFTER_MS = 3000;
+  let disposed = false;
+  let myPollTimer = null;
+  let lastGoodFrameMs = 0;
+  let lastFetchStartMs = 0;
 
   const overlay = document.createElement("div");
   overlay.className = `bh-cam-modal-overlay${light ? " bh-light" : ""}`;
@@ -177,6 +183,10 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
       }
       .bh-cam-stage img.bh-cam-feed.is-hidden {
         display: none;
+      }
+      .bh-cam-stage img.bh-cam-feed.is-stale {
+        opacity: 0.62;
+        filter: grayscale(0.35);
       }
       .bh-cam-sub {
         max-width: 420px;
@@ -355,13 +365,43 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
   let failCount = 0;
   let hasFrame = false;
   const stopPolling = () => {
+    if (myPollTimer) { clearTimeout(myPollTimer); myPollTimer = null; }
     if (_camPollTimer) { clearTimeout(_camPollTimer); _camPollTimer = null; }
   };
 
-  const scheduleNextFrame = (delayMs = 50) => {
+  const updateStaleBadge = () => {
+    if (!hasFrame || !lastGoodFrameMs) return;
+    const ageMs = Date.now() - lastGoodFrameMs;
+    if (ageMs >= STALE_AFTER_MS) {
+      const secs = Math.max(3, Math.round(ageMs / 1000));
+      setPill(`STALE · last frame ${secs}s ago`, true);
+      if (feedImg) feedImg.classList.add("is-stale");
+    } else if (feedImg) {
+      feedImg.classList.remove("is-stale");
+    }
+  };
+
+  const staleTicker = setInterval(() => {
+    if (disposed || _activeCamModal !== overlay) return;
+    if (!document.hidden && hasFrame) updateStaleBadge();
+  }, 1000);
+
+  const onVisChange = () => {
+    if (disposed || _activeCamModal !== overlay) return;
+    if (document.hidden) {
+      stopPolling();
+    } else if (camRenderedOn) {
+      scheduleNextFrame(0);
+    }
+  };
+  document.addEventListener("visibilitychange", onVisChange);
+
+  const scheduleNextFrame = (delayMs = MIN_FRAME_INTERVAL_MS) => {
     stopPolling();
-    if (!_activeCamModal) return;
-    _camPollTimer = setTimeout(loadNextFrame, delayMs);
+    if (disposed || _activeCamModal !== overlay || document.hidden) return;
+    const t = setTimeout(loadNextFrame, delayMs);
+    myPollTimer = t;
+    _camPollTimer = t;
   };
 
   const isCamEntityUnavailable = (camObj) => {
@@ -382,14 +422,18 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
   };
 
   const loadNextFrame = (manual = false) => {
-    if (!_activeCamModal || !feedImg || inFlight) return;
+    if (disposed || _activeCamModal !== overlay || !feedImg || inFlight) return;
+    if (!manual && document.hidden) return;
     const camObj = curHass?.states?.[camEid];
     const camOn = curHass?.states?.[`switch.${p}_camera`]?.state === "on";
     if (!camOn) return;
     if (!manual && isCamEntityUnavailable(camObj)) {
       failCount = Math.max(failCount, 1);
-      showUnavailableOverlay(true);
-      setPill("UNAVAILABLE", true);
+      if (hasFrame) updateStaleBadge();
+      else {
+        showUnavailableOverlay(true);
+        setPill("UNAVAILABLE", true);
+      }
       scheduleNextFrame(5000);
       return;
     }
@@ -398,28 +442,34 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
       ? `/api/camera_proxy/${camEid}?token=${encodeURIComponent(tok)}&_t=${Date.now()}`
       : (camObj?.attributes?.entity_picture ? `${camObj.attributes.entity_picture}&_t=${Date.now()}` : `/api/camera_proxy/${camEid}?_t=${Date.now()}`);
     inFlight = true;
+    lastFetchStartMs = Date.now();
     const loader = new Image();
     loader.onload = () => {
+      if (disposed || _activeCamModal !== overlay) return;
       inFlight = false;
       failCount = 0;
       hasFrame = true;
-      if (_activeCamModal && feedImg) {
+      lastGoodFrameMs = Date.now();
+      if (feedImg) {
         feedImg.src = loader.src;
+        feedImg.classList.remove("is-stale");
         showUnavailableOverlay(false);
         setPill("LIVE · 1080P", false);
       }
-      // Immediately fetch the next frame so there is no artificial gap
-      scheduleNextFrame(0);
+      const elapsed = Date.now() - lastFetchStartMs;
+      scheduleNextFrame(Math.max(0, MIN_FRAME_INTERVAL_MS - elapsed));
     };
     loader.onerror = () => {
+      if (disposed || _activeCamModal !== overlay) return;
       inFlight = false;
       failCount += 1;
-      if (!hasFrame || failCount >= 3) {
+      if (!hasFrame) {
         showUnavailableOverlay(true);
         setPill("UNAVAILABLE", true);
         scheduleNextFrame(5000);
       } else {
-        scheduleNextFrame(800);
+        updateStaleBadge();
+        scheduleNextFrame(failCount >= 3 ? 2500 : 800);
       }
     };
     loader.src = url;
@@ -594,9 +644,6 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
   applyUpdate(hass);
 
   overlay.querySelector("#cm-close")?.addEventListener("click", closeCameraModal);
-  overlay.addEventListener("click", (ev) => {
-    if (ev.target === overlay) closeCameraModal();
-  });
   overlay.querySelector("#cm-btn-light")?.addEventListener("click", () => {
     curHass.callService("light", "toggle", { entity_id: `light.${p}_chamber_light` });
   });
@@ -604,8 +651,17 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
     curHass.callService("switch", "toggle", { entity_id: `switch.${p}_camera` });
   });
 
-  _camEscHandler = (ev) => {
-    if (ev.key === "Escape") closeCameraModal();
-  };
-  window.addEventListener("keydown", _camEscHandler);
+  _activeCamShell = mountModalShell({
+    key: "camera",
+    hostEl: overlay,
+    backdropEl: overlay,
+    focusEl: overlay.querySelector("#cm-close"),
+    onRequestClose: () => closeCameraModal(),
+    onCleanup: () => {
+      disposed = true;
+      stopPolling();
+      clearInterval(staleTicker);
+      document.removeEventListener("visibilitychange", onVisChange);
+    },
+  });
 }

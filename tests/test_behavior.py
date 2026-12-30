@@ -2552,7 +2552,7 @@ class TestPhase12FNavConsolidationAndFreshness(unittest.TestCase):
         self.assertEqual(paths, ["overview", "queue", "history", "analytics", "telemetry", "spoolman", "system"])
         for v in dash["views"]:
             self.assertTrue(v.get("show_icon_and_title"), f"view {v['path']} missing show_icon_and_title")
-        self.assertEqual(dash["views"][5]["icon"], "mdi:chart-donut")
+        self.assertEqual(dash["views"][5]["icon"], "mdi:circle-double")
         sp_card = dash["views"][5]["cards"][0]
         self.assertEqual(sp_card["type"], "custom:bambu-iframe-v4")
         # setup.py drops the AMS tab when there is no Bambu

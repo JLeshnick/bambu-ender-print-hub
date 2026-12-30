@@ -382,9 +382,24 @@ export class BambuTelemetryExplorer extends BambuBaseCard {
     });
     this.shadowRoot.getElementById("tf-tag-btn")?.addEventListener("click", (ev) => {
       ev.stopPropagation();
+      const presets = getTagPresets(this._config);
+      const customTags = [];
+      const seen = new Set(presets.map((t) => String(t.name || "").toLowerCase()));
+      for (const pr of (this._prints || [])) {
+        for (const tg of (Array.isArray(pr?.tags) ? pr.tags : [])) {
+          const clean = String(tg || "").trim();
+          const low = clean.toLowerCase();
+          if (clean && !seen.has(low)) {
+            seen.add(low);
+            customTags.push(clean);
+          }
+        }
+      }
+      customTags.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
       const tagOpts = [
         { value: "All", label: "All Tags", color: "#D8DFE8" },
-        ...getTagPresets(this._config).map((t) => ({ value: t.name, label: t.name, color: t.color })),
+        ...presets.map((t) => ({ value: t.name, label: t.name, color: t.color })),
+        ...customTags.map((t) => ({ value: t, label: t, color: "#00C84D" })),
         { value: "Untagged", label: "Untagged", color: "#9AA3B0" },
       ];
       openCustomSelectMenu(ev.currentTarget, tagOpts, this._tTag, (val) => {

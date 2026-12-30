@@ -49,6 +49,8 @@ export class BambuSpoolDeck extends BambuBaseCard {
   _render() {
     if (!this._hass) return;
     const spEntity = this._hass.states["sensor.spoolman_inventory_stats"];
+    const isStale = spEntity?.attributes?.stale === true;
+    const staleErr = String(spEntity?.attributes?.error || "");
     const allSpools = getFullSpools(this._hass, () => { this._lastSig = ""; this._render(); });
     const enderSid = getEnderActiveSpoolId(this._hass);
     const isLoaded = (s) => Boolean(s.assigned || (enderSid && Number(s.id) === enderSid));
@@ -56,7 +58,7 @@ export class BambuSpoolDeck extends BambuBaseCard {
     const loadedCnt = allSpools.length - storage.length;
     const totStorageG = storage.reduce((a, s) => a + (Number(s.remaining_g) || 0), 0);
 
-    const sig = `${spEntity?.state}:${JSON.stringify(storage)}`;
+    const sig = `${spEntity?.state}:${isStale}:${staleErr}:${JSON.stringify(storage)}`;
     if (sig === this._lastSig) return;
     this._lastSig = sig;
 
@@ -83,11 +85,11 @@ export class BambuSpoolDeck extends BambuBaseCard {
           <div class="meter-track"><div class="meter-fill" style="width:${sl.pct}%;background:${low ? "#F59E0B" : pc.bg};"></div></div>
           <div class="slot-meta">
             <span>${sl.remaining_g} g / ${sl.initial_g} g</span>
-            <span>${escHtml(kStr || "In Storage")}</span>
+            <span>${escHtml(kStr || (sl.location && sl.location !== "Unassigned" ? sl.location : "In Storage"))}</span>
           </div>
         </div>
       `;
-    }).join("") : `<div style="padding:18px;text-align:center;color:var(--secondary-text-color);font-size:var(--bh-fs-sm);">${allSpools.length === 0 ? "Spoolman returned no active spools." : "All active Spoolman spools are currently loaded in AMS / External feeds."}</div>`;
+    }).join("") : `<div style="padding:18px;text-align:center;color:${isStale ? "var(--bh-warn-fg,#FBBF24)" : "var(--secondary-text-color)"};font-size:var(--bh-fs-sm);">${allSpools.length === 0 ? (isStale ? `Spoolman unavailable${staleErr ? ` (${escHtml(staleErr)})` : ""} — could not load active spools.` : "Spoolman returned no active spools.") : "All active Spoolman spools are currently loaded in AMS / External feeds."}</div>`;
 
     this.syncTheme();
     this.applyStyles(CARD_CSS);
@@ -99,9 +101,11 @@ export class BambuSpoolDeck extends BambuBaseCard {
             <span>Filaments in Storage (Unloaded)</span>
             <span class="badge">${storage.length} IN STORAGE · ${(totStorageG / 1000).toFixed(2)} kg</span>
             <span class="badge info">${loadedCnt} LOADED</span>
+            ${isStale ? `<span class="badge warn" title="${escHtml(staleErr)}">STALE</span>` : ""}
           </div>
           <button type="button" class="pill-btn accent nav-ha-tab" data-tab="spoolman" style="cursor:pointer;">Open Spools →</button>
         </div>
+        ${isStale ? `<div style="padding:6px 14px;background:rgba(245,158,11,0.14);border-bottom:1px solid rgba(245,158,11,0.45);color:var(--bh-warn-fg,#FBBF24);font-size:var(--bh-fs-xs);font-weight:600;">Showing cached spool data${staleErr ? ` (${escHtml(staleErr)})` : ""} — retrying on next poll.</div>` : ""}
         <div class="deck">${cardsHtml}</div>
       </ha-card>
     `;

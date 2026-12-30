@@ -28,6 +28,7 @@ ha-config/www/*
 !ha-config/www/vendor/**
 !ha-config/queue_manager.py
 !ha-config/remote_triage.py
+!ha-config/ha_event_archive.py
 __pycache__/
 logs/
 .playwright-mcp/

@@ -47,6 +47,28 @@ export function evaluateStackAlerts(hass, prefix = PREFIX_DEFAULT) {
       navLabel: "Spools Tab ↗",
     });
   }
+  const pStats = st("sensor.x2d_print_log_stats");
+  if (pStats?.attributes?.stale === true) {
+    const err = pStats.attributes.error ? ` (${pStats.attributes.error})` : "";
+    alerts.push({
+      level: "warn",
+      title: "PRINT STATS STALE",
+      detail: `Showing cached print stats${err}. Waiting for next successful poll.`,
+      nav: "log",
+      navLabel: "Print Log ↗",
+    });
+  }
+  const sStats = st("sensor.spoolman_inventory_stats");
+  if (sStats?.attributes?.stale === true) {
+    const err = sStats.attributes.error ? ` (${sStats.attributes.error})` : "";
+    alerts.push({
+      level: "warn",
+      title: "SPOOL INVENTORY STALE",
+      detail: `Showing cached spool data${err}. Waiting for next successful poll.`,
+      nav: "spoolman",
+      navLabel: "Spools Tab ↗",
+    });
+  }
   const diskPct = Number(bka.disk_use_pct || 0);
   if (diskPct >= 88) {
     alerts.push({
@@ -447,6 +469,107 @@ export function fmtClock(ms, withDate = false, withSeconds = false) {
   return `${md}, ${t}`;
 }
 
+export function mergeRowTagSelection(existingTags, oldPrimary, newPrimary) {
+  const list = Array.isArray(existingTags) ? existingTags.filter((t) => String(t || "").trim()) : [];
+  const oldL = String(oldPrimary || "").trim().toLowerCase();
+  const nextVal = String(newPrimary || "").trim();
+  const nextL = nextVal.toLowerCase();
+  const out = [];
+  let replaced = false;
+  for (const t of list) {
+    const tl = String(t).trim().toLowerCase();
+    if (oldL && tl === oldL && !replaced) {
+      replaced = true;
+      if (nextVal && !out.some((x) => x.toLowerCase() === nextL)) out.push(nextVal);
+      continue;
+    }
+    if (!out.some((x) => x.toLowerCase() === tl)) out.push(String(t).trim());
+  }
+  if (!replaced && nextVal && !out.some((x) => x.toLowerCase() === nextL)) {
+    out.unshift(nextVal);
+  }
+  return out;
+}
+
+export function computeRequeueEstimate(p) {
+  const rawW = Number(p?.weight_g) || 0;
+  const rawDurMins = Number(p?.duration_mins) || 0;
+  const rawDur = String(p?.duration || "").trim();
+  const status = String(p?.status || "Success").trim();
+  const notes = String(p?.notes || "");
+  if (status === "Success") {
+    return {
+      est_grams: rawW,
+      est_duration: rawDur,
+      notes: `Re-queued from Print #${p?.id}`,
+    };
+  }
+  const fmtMins = (mins) => {
+    const m = Math.max(1, Math.round(mins));
+    const h = Math.floor(m / 60);
+    const rem = m % 60;
+    return h > 0 ? (rem > 0 ? `${h}h ${rem}m` : `${h}h`) : `${rem}m`;
+  };
+  const slicedMatch = notes.match(/\(([0-9]+(?:\.[0-9]+)?)\s*g\s+sliced\s+total\)/i);
+  if (slicedMatch) {
+    const planned = Number(slicedMatch[1]);
+    if (Number.isFinite(planned) && planned > 0) {
+      const scaledDur = (rawW > 0 && rawDurMins > 0)
+        ? fmtMins(rawDurMins * (planned / rawW))
+        : "";
+      return {
+        est_grams: Math.round(planned * 10) / 10,
+        est_duration: scaledDur,
+        notes: `Re-queued from Print #${p?.id} (est. from sliced total)`,
+      };
+    }
+  }
+  const pctMatch = notes.match(/(?:cancelled|failed)\s+at\s+([0-9]+(?:\.[0-9]+)?)\s*%/i);
+  if (pctMatch) {
+    const pct = Number(pctMatch[1]);
+    if (Number.isFinite(pct) && pct > 0 && pct < 100) {
+      const ratio = 100 / pct;
+      return {
+        est_grams: rawW > 0 ? Math.round(rawW * ratio * 10) / 10 : 0,
+        est_duration: rawDurMins > 0 ? fmtMins(rawDurMins * ratio) : "",
+        notes: `Re-queued from Print #${p?.id} (est. scaled from ${Math.round(pct)}%)`,
+      };
+    }
+  }
+  return {
+    est_grams: rawW,
+    est_duration: rawDur,
+    notes: `Re-queued from Print #${p?.id} (partial ${status.toLowerCase()} estimate)`,
+  };
+}
+
+export async function copyTextToClipboard(text) {
+  const value = String(text ?? "");
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch (_) {
+      // Fall through to execCommand on plain-HTTP LAN origins or denied clipboard permissions.
+    }
+  }
+  if (typeof document === "undefined") return false;
+  const ta = document.createElement("textarea");
+  ta.value = value;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;left:-9999px;top:-9999px;opacity:0;";
+  document.body.appendChild(ta);
+  try {
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    return Boolean(document.execCommand && document.execCommand("copy"));
+  } catch (_) {
+    return false;
+  } finally {
+    ta.remove();
+  }
+}
+
 export function fmtAxisTick(ms, spanMs) {
   const d = new Date(ms);
   if (spanMs <= 36 * 3600 * 1000) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -744,6 +867,7 @@ export function openCustomSelectMenu(anchorEl, options, currentVal, onSelect) {
     if (!_activeCustomMenu) return;
     if (ev.key === "Escape") {
       ev.preventDefault();
+      ev.stopPropagation();
       cleanup();
       closeCustomSelectMenu();
       anchorEl?.focus?.();
@@ -1261,10 +1385,23 @@ export function showToast(message, opts = {}) {
 
 export const KNOWN_MATERIALS = ["PETG-CF", "PLA-CF", "PA-CF", "PETG", "PLA", "ABS", "ASA", "TPU", "PA", "PC"];
 
+const _MATERIAL_PATTERNS = [
+  ["PETG-CF", /(?<![A-Z0-9])PETG[-_\s]?CF(?![A-Z0-9])/],
+  ["PLA-CF", /(?<![A-Z0-9])PLA[-_\s]?CF(?![A-Z0-9])/],
+  ["PA-CF", /(?<![A-Z0-9])PA[-_\s]?CF(?![A-Z0-9])/],
+  ["PETG", /(?<![A-Z0-9])PETG(?![A-Z0-9])/],
+  ["PLA", /(?<![A-Z0-9])PLA(?![A-Z0-9])/],
+  ["ABS", /(?<![A-Z0-9])ABS(?![A-Z0-9])/],
+  ["ASA", /(?<![A-Z0-9])ASA(?![A-Z0-9])/],
+  ["TPU", /(?<![A-Z0-9])TPU(?![A-Z0-9])/],
+  ["PA", /(?<![A-Z0-9])PA(?:HT|\d+)?(?![A-Z0-9])/],
+  ["PC", /(?<![A-Z0-9])PC(?![A-Z0-9])/],
+];
+
 export function detectMaterial(filStr) {
   const u = String(filStr || "").toUpperCase();
-  for (const m of KNOWN_MATERIALS) {
-    if (u.includes(m)) return m;
+  for (const [m, rx] of _MATERIAL_PATTERNS) {
+    if (rx.test(u)) return m;
   }
   return "Other";
 }

@@ -339,13 +339,22 @@ function getHaToken(hass) {
  * Returns a cached transparent PNG dataURL of the real active print sliced to
  * its exact current layer (or triggers an async load and invokes onReady()).
  */
-export function getLiveChamber3DPreview({ hass, printId = "LIVE", taskName, gcodeFile, currentLayer, totalLayers, progress, filamentColors, isFinished, onReady }) {
-  const pid = String(printId || "LIVE");
-  const key = `${pid}|${taskName || ""}|${gcodeFile || ""}`;
-  if (pid === "LIVE" && (!taskName && !gcodeFile)) return null;
+let _retryAfterMs = 0;
+let _retryAttempts = 0;
+const _MAX_LIVE_RETRIES = 5;
 
-  // If print changed, start fetching the new live G-code in background
-  if (key !== _lastKey && key !== _inFlightKey) {
+export function getLiveChamber3DPreview({ hass, printId = "live", taskName, gcodeFile, currentLayer, totalLayers, progress, filamentColors, isFinished, onReady }) {
+  const rawPid = String(printId || "live");
+  const pid = rawPid.toLowerCase() === "live" ? "live" : rawPid;
+  const key = `${pid}|${taskName || ""}|${gcodeFile || ""}`;
+  if (pid === "live" && (!taskName && !gcodeFile)) return null;
+
+  const isRetryDue = key === _lastKey && !_parsed && _retryAttempts > 0 && _retryAttempts < _MAX_LIVE_RETRIES && Date.now() >= _retryAfterMs;
+  if ((key !== _lastKey || isRetryDue) && key !== _inFlightKey) {
+    if (key !== _lastKey) {
+      _retryAttempts = 0;
+      _retryAfterMs = 0;
+    }
     _inFlightKey = key;
     _lastRenderedSig = "";
     (async () => {
@@ -374,12 +383,17 @@ export function getLiveChamber3DPreview({ hass, printId = "LIVE", taskName, gcod
         _plateGroup.add(_modelObj);
         _parsed = parsed;
         _lastKey = key;
+        _retryAttempts = 0;
+        _retryAfterMs = 0;
         _lastRenderedSig = "";
         if (typeof onReady === "function") onReady({ ok: true, key, totalLayers: parsed.totalLayers, maxZ: parsed.maxZ });
       } catch (err) {
-        // Leave _parsed null so UI cleanly falls back to Benchy spritesheet
+        // Leave _parsed null so UI falls back to Benchy spritesheet and retry with backoff (VAULT-4 / VAULT-20)
         _lastKey = key;
         _parsed = null;
+        _retryAttempts += 1;
+        const delayMs = Math.min(30000, 5000 * Math.pow(2, _retryAttempts - 1));
+        _retryAfterMs = Date.now() + delayMs;
         console.debug("[chamber-live-3d] fallback to spritesheet:", err?.message || err);
         if (typeof onReady === "function") onReady({ ok: false, key, error: String(err?.message || err) });
       } finally {

@@ -1,8 +1,18 @@
 import { buildModalTelemetryView } from "./print-modal-telemetry.js";
+import {
+  archivedSeriesToTelemetry,
+  buildHaEventLogView,
+  formatSlotLabel,
+  formatSlotShort,
+  parseHaEventArchive,
+} from "./print-modal-events.js";
 import { installDataTips } from "../core/tip.js";
+import { mountModalShell } from "../core/modal-shell.js";
 import {
   attachChartTouchScrub,
+  computeRequeueEstimate,
   computeTelemetryBounds,
+  copyTextToClipboard,
   escHtml,
   extractLivePrint,
   filamentIdTagHtml,
@@ -92,13 +102,30 @@ export function closePrintModal() {
   stopModal3D();
   _restoreModalThemeColor();
   if (_activeModal) {
-    _activeModal.remove();
+    const el = _activeModal;
     _activeModal = null;
+    if (typeof el._onModalCleanup === "function") {
+      try { el._onModalCleanup(); } catch (_) {}
+    }
+    el.remove();
+    // FEL-29: remove ?print= from URL on close so refreshing does not reopen a closed print.
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.has("print")) {
+        u.searchParams.delete("print");
+        window.history.replaceState(window.history.state, "", u.pathname + u.search + u.hash);
+      }
+    } catch (_) {}
   }
 }
 
 
 export function setActiveModal(el) { _activeModal = el; }
+
+export function updatePrintModal(hass) {
+  if (!_activeModal || !hass || typeof _activeModal._bhUpdateLive !== "function") return;
+  try { _activeModal._bhUpdateLive(hass); } catch (_) {}
+}
 
 export function openPrintModal(hass, prefix, printObj, initialTab = null, navList = null, opts = null) {
   closePrintModal();
@@ -141,7 +168,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
   if (!p.isLive && !isEnderPrint && p.id) {
     tabs.push({ key: "projects", label: projFiles.length ? `Project (.3mf) · ${projFiles.length}` : "Project (.3mf)" });
   }
-  if (!p.isLive) tabs.push({ key: "raw", label: "Raw Details" });
+  if (!p.isLive) tabs.push({ key: "raw", label: "Raw & HA Log" });
   if (!tabs.length) tabs.push({ key: "slicer", label: "Job Details" });
 
   syncModalThemeColor(isLightTheme(hass));
@@ -229,10 +256,10 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
   };
 
   const nozStr = isEnderPrint
-    ? (p.left_nozzle ? `${p.left_nozzle}${p.weight_g ? ` (${p.weight_g}g)` : ""}` : "0.4mm")
+    ? (p.left_nozzle ? `${escHtml(p.left_nozzle)}${p.weight_g ? ` (${escHtml(p.weight_g)}g)` : ""}` : "0.4mm")
     : ([
-        p.left_nozzle ? `L: ${p.left_nozzle}${p.left_g ? ` (${p.left_g}g)` : ""}` : "",
-        p.right_nozzle ? `R: ${p.right_nozzle}${p.right_g ? ` (${p.right_g}g)` : ""}` : "",
+        p.left_nozzle ? `L: ${escHtml(p.left_nozzle)}${p.left_g ? ` (${escHtml(p.left_g)}g)` : ""}` : "",
+        p.right_nozzle ? `R: ${escHtml(p.right_nozzle)}${p.right_g ? ` (${escHtml(p.right_g)}g)` : ""}` : "",
       ].filter(Boolean).join("<br>") || "—");
 
   sr.innerHTML = `
@@ -686,6 +713,13 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
                   <div class="m-edit-lbl">Notes</div>
                   <textarea class="m-edit-ta" id="edit-notes" placeholder="Failure reason, filament behavior, settings note…">${escHtml(p.notes || "")}</textarea>
                 </div>
+                <div id="edit-discard-box" style="display:none;padding:8px 9px;border-radius:4px;border:1px solid rgba(248,113,113,0.45);background:rgba(224,82,82,0.10);font-size:11px;line-height:1.4;color:var(--bh-text);">
+                  <div style="font-weight:700;color:var(--bh-err-fg,#F87171);margin-bottom:5px;">Discard unsaved edits?</div>
+                  <div style="display:flex;justify-content:flex-end;gap:5px;">
+                    <button type="button" class="btn" id="btn-discard-keep" style="height:25px;padding:0 9px;font-size:var(--bh-fs-xs);">Keep editing</button>
+                    <button type="button" class="btn" id="btn-discard-yes" style="height:25px;padding:0 9px;font-size:var(--bh-fs-xs);color:var(--bh-err-fg,#F87171);border-color:rgba(248,113,113,0.5);">Discard</button>
+                  </div>
+                </div>
                 <div id="edit-confirm-box" style="display:none;padding:8px 9px;border-radius:4px;border:1px solid rgba(251,191,36,0.45);background:rgba(251,191,36,0.10);font-size:11px;line-height:1.4;color:var(--bh-text);">
                   <div style="font-weight:700;color:#FBBF24;margin-bottom:4px;">Confirm Spoolman &amp; Record Changes</div>
                   <div id="edit-confirm-body" style="display:flex;flex-direction:column;gap:3px;"></div>
@@ -705,9 +739,9 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
               </div>
             ` : ""}
             <div class="spec-grid">
-              <div class="spec"><div class="spec-lbl">Started</div><div class="spec-val">${fmtClock(p.start_ms, true)}</div></div>
-              <div class="spec"><div class="spec-lbl">${p.isLive ? "ETA" : "Finished"}</div><div class="spec-val">${(p.isLive ? p.eta_ms : p.end_ms) ? fmtClock(p.isLive ? p.eta_ms : p.end_ms, true) : "—"}</div></div>
-              <div class="spec"><div class="spec-lbl">Duration</div><div class="spec-val">${escHtml(p.duration)}</div></div>
+              <div class="spec"><div class="spec-lbl">Started</div><div class="spec-val" id="spec-started-val">${fmtClock(p.start_ms, true)}</div></div>
+              <div class="spec"><div class="spec-lbl" id="spec-eta-lbl">${p.isLive ? "ETA" : "Finished"}</div><div class="spec-val" id="spec-eta-val">${(p.isLive ? p.eta_ms : p.end_ms) ? fmtClock(p.isLive ? p.eta_ms : p.end_ms, true) : "—"}</div></div>
+              <div class="spec"><div class="spec-lbl">Duration</div><div class="spec-val" id="spec-dur-val">${escHtml(p.duration)}</div></div>
               <div class="spec"><div class="spec-lbl">Filament Used</div><div class="spec-val" id="spec-weight-val">${p.weight_g} g</div></div>
               <div class="spec"><div class="spec-lbl">Est. Cost</div><div class="spec-val" id="spec-cost-val">$${Number(p.cost || 0).toFixed(2)}</div></div>
               <div class="spec"><div class="spec-lbl">Build Plate</div><div class="spec-val">${escHtml(p.bed || "—")}</div></div>
@@ -719,11 +753,19 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
                 ${(() => {
                   const pairs = filamentPairs(p);
                   if (!pairs.length) return "<span>—</span>";
+                  const spoolsArr = Array.isArray(p.spools) ? p.spools : [];
+                  const multiSpool = pairs.length > 1;
                   return pairs.map((f, idx) => {
                     const sw = (pc.cols && pc.cols[idx]) || pc.bg || "#3B82F6";
+                    const spObj = spoolsArr[idx];
+                    const slotBit = spObj?.slot ? formatSlotShort(spObj.slot) : "";
+                    const gramBit = multiSpool && Number(f.grams || spObj?.grams) > 0
+                      ? `${Number(f.grams || spObj?.grams).toFixed(1)}g`
+                      : "";
+                    const metaBits = [slotBit, gramBit].filter(Boolean).join(" · ");
                     return `<div style="display:flex;align-items:center;gap:7px;line-height:1.3;">
                       <span style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:${sw};border:1px solid rgba(128,128,128,0.5);"></span>
-                      <span>${escHtml(f.name)}${filamentIdTagHtml(f, true)}</span>
+                      <span>${escHtml(f.name)}${filamentIdTagHtml(f, true)}${metaBits ? ` <span style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--bh-text-muted);">(${escHtml(metaBits)})</span>` : ""}</span>
                     </div>`;
                   }).join("");
                 })()}
@@ -733,6 +775,55 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
               <div class="spec-lbl">Extruder / Nozzle Breakdown</div>
               <div class="spec-val">${nozStr}</div>
             </div>
+            ${(() => {
+              const evs = Array.isArray(p.events) ? p.events : [];
+              const refills = evs.filter((e) => e && e.type === "ams_auto_refill");
+              const hmsEvs = evs.filter((e) => e && e.type === "hms_error");
+              const blocks = [];
+              if (refills.length) {
+                blocks.push(`
+                  <div class="spec" id="spec-refills">
+                    <div class="spec-lbl" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                      <span style="color:var(--bh-warn-fg,#FBBF24);">AMS Auto-Refill · ${refills.length}</span>
+                      ${p.isLive ? "" : `<button type="button" class="btn btn-jump-ha-log" style="height:20px;padding:0 7px;font-size:10px;">Inspect HA Log</button>`}
+                    </div>
+                    <div class="spec-val" style="display:flex;flex-direction:column;gap:4px;margin-top:4px;">
+                      ${refills.map((e) => {
+                        const fromL = `${formatSlotLabel(e.from_slot)}${e.from_spool_id != null ? ` (#${e.from_spool_id})` : ""}`;
+                        const toL = `${formatSlotLabel(e.to_slot)}${e.to_spool_id != null ? ` (#${e.to_spool_id})` : ""}`;
+                        const atStr = e.at ? fmtClock(Date.parse(e.at), false) : "";
+                        const posStr = [e.pct != null ? `${Math.round(Number(e.pct))}%` : "", e.layer ? `L${e.layer}` : ""].filter(Boolean).join(" · ");
+                        return `<div style="font-size:var(--bh-fs-xs);line-height:1.35;">
+                          <div style="font-weight:700;color:var(--bh-warn-fg,#FBBF24);">${escHtml(fromL)} → ${escHtml(toL)}</div>
+                          <div style="color:var(--bh-text-muted);font-weight:500;">${[atStr, posStr, e.hms ? `HMS ${e.hms}` : ""].filter(Boolean).map(escHtml).join(" · ")}</div>
+                        </div>`;
+                      }).join("")}
+                    </div>
+                  </div>
+                `);
+              }
+              if (hmsEvs.length) {
+                blocks.push(`
+                  <div class="spec" id="spec-hms-events">
+                    <div class="spec-lbl" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                      <span style="color:var(--bh-err-fg,#F87171);">HMS Alerts · ${hmsEvs.length}</span>
+                      ${p.isLive ? "" : `<button type="button" class="btn btn-jump-ha-log" style="height:20px;padding:0 7px;font-size:10px;">Inspect HA Log</button>`}
+                    </div>
+                    <div class="spec-val" style="display:flex;flex-direction:column;gap:4px;margin-top:4px;">
+                      ${hmsEvs.slice(0, 4).map((e) => {
+                        const atStr = e.at ? fmtClock(Date.parse(e.at), false) : "";
+                        const posStr = [e.pct != null ? `${Math.round(Number(e.pct))}%` : "", e.layer ? `L${e.layer}` : ""].filter(Boolean).join(" · ");
+                        return `<div style="font-size:var(--bh-fs-xs);line-height:1.35;">
+                          <div style="font-weight:600;color:var(--bh-err-fg,#F87171);">${escHtml(e.summary || `HMS ${e.hms}`)}</div>
+                          <div style="color:var(--bh-text-muted);font-weight:500;">${[atStr, posStr].filter(Boolean).map(escHtml).join(" · ")}</div>
+                        </div>`;
+                      }).join("")}
+                    </div>
+                  </div>
+                `);
+              }
+              return blocks.join("");
+            })()}
             ${Array.isArray(p.pauses) && p.pauses.length ? `
               <div class="spec" id="spec-pauses">
                 <div class="spec-lbl">Pauses · ${p.pauses.length} · ${Math.round(p.pauses.reduce((a, z) => a + (Number(z.s) || 0), 0) / 60)} min lost</div>
@@ -752,6 +843,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
               </div>
             ` : ""}
             <div class="spec" id="spec-notes-wrap" style="${p.notes ? "" : "display:none;"}"><div class="spec-lbl">Notes</div><div class="spec-val" id="spec-notes-val" style="color:var(--bh-warn-fg);white-space:pre-wrap;">${escHtml(p.notes || "")}</div></div>
+            ${(!p.isLive && p.id != null && /^\d+$/.test(String(p.id))) ? `
             <div class="m-tags-box" style="margin-top:4px;padding:8px 10px;border:1px solid var(--ha-card-border-color, rgba(255,255,255,0.10));border-radius:4px;background:var(--secondary-background-color, #111419);">
               <div style="font-size:var(--bh-fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--secondary-text-color,#9AA3B0);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
                 <span>Tags</span>
@@ -763,6 +855,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
                 <button id="tag-add-btn" class="btn" style="height:28px;padding:0 9px;font-size:var(--bh-fs-sm);">+ Add</button>
               </div>
             </div>
+            ` : ""}
           </div>
         </div>
         <div class="m-foot">
@@ -1012,7 +1105,10 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
     });
   };
 
+  let tabSeq = 0;
   const showTab = async (key) => {
+    const myTabSeq = ++tabSeq;
+    const isStale = () => modalDisposed || myTabSeq !== tabSeq;
     stopModal3D();
     sr.querySelectorAll(".m-tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === key));
     const mBody = sr.querySelector(".m-body");
@@ -1024,12 +1120,16 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       mountZoomableImage(stage, p.cover_url, "Plate Preview");
     } else if (key === "slicer" || key === "raw") {
       let detailsErr = null;
-      if (p.id && !p.isLive && !p._detailsLoaded && (p.slicer_settings === undefined || p.raw_telemetry === undefined)) {
+      if (p.id && !p.isLive && !p._detailsLoaded && (p.slicer_settings === undefined || p.raw_telemetry === undefined || p.ha_event_log === undefined)) {
         stage.innerHTML = `<span style="color:var(--secondary-text-color, #8B939F);font-size:var(--bh-fs-sm);">Loading print details…</span>`;
         try {
           const det = await loadPrintDetails(hass, p.id);
           p.slicer_settings = det.slicer_settings || "";
           p.raw_telemetry = det.raw_telemetry || "";
+          p.ha_event_log = det.ha_event_log || "";
+          if (Array.isArray(det.events) && det.events.length && (!Array.isArray(p.events) || !p.events.length)) {
+            p.events = det.events;
+          }
           p._detailsLoaded = true;
         } catch (err) {
           detailsErr = err;
@@ -1037,34 +1137,108 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         }
       }
       if (detailsErr) {
+        if (isStale()) return;
         stage.innerHTML = `<div style="padding:18px;font-size:var(--bh-fs-sm);color:var(--bh-err-fg, #F87171);">Failed to load print details from Project Vault (${escHtml(detailsErr.message || String(detailsErr))}).</div>`;
         return;
       }
+      if (isStale()) return;
       if (key === "slicer") {
         stage.innerHTML = renderSlicerSettingsHtml(p.slicer_settings || "");
         const copyBtn = stage.querySelector("#btn-copy-slicer");
         if (copyBtn) {
           copyBtn.addEventListener("click", async () => {
-            try {
-              await navigator.clipboard.writeText(p.slicer_settings || "");
+            const ok = await copyTextToClipboard(p.slicer_settings || "");
+            if (ok) {
               copyBtn.innerHTML = `${mdiIcon("mdi:check", 13)} Copied`;
+              showToast("Copied slicer settings", { type: "success" });
               setTimeout(() => { copyBtn.textContent = "Copy Raw"; }, 1800);
-            } catch (_) {}
+            } else {
+              showToast("Copy failed on this browser", { type: "error" });
+            }
           });
         }
       } else {
-        stage.innerHTML = renderRawDetailsHtml(p);
-        const copyRawBtn = stage.querySelector("#btn-copy-raw");
-        if (copyRawBtn) {
-          copyRawBtn.addEventListener("click", async () => {
-            try {
-              const rawText = p.raw_telemetry || p.slicer_settings || "";
-              await navigator.clipboard.writeText(rawText);
-              copyRawBtn.innerHTML = `${mdiIcon("mdi:check", 13)} Copied`;
-              setTimeout(() => { copyRawBtn.textContent = "Copy Raw JSON"; }, 1800);
-            } catch (_) {}
+        const archive = parseHaEventArchive(p.ha_event_log);
+        const evCnt = Array.isArray(archive?.events) ? archive.events.length : 0;
+        let rawSub = (evCnt > 0 || (Array.isArray(p.events) && p.events.length > 0)) ? "timeline" : "snapshot";
+        let evFilter = "all";
+        let evQuery = "";
+
+        const renderRawTab = (preserveFocus = false) => {
+          const prevSel = preserveFocus ? stage.querySelector("#ha-ev-search")?.selectionStart : null;
+          stage.innerHTML = `
+            <div class="sl-wrap">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--bh-border);">
+                <div class="m-subtabs">
+                  <button type="button" class="m-subtab ${rawSub === "timeline" ? "active" : ""}" data-rawsub="timeline">HA Event Timeline${evCnt ? ` (${evCnt})` : ""}</button>
+                  <button type="button" class="m-subtab ${rawSub === "snapshot" ? "active" : ""}" data-rawsub="snapshot">End-of-Print Snapshot</button>
+                </div>
+              </div>
+              <div id="raw-sub-body" style="flex:1;min-height:0;">
+                ${rawSub === "timeline"
+                  ? buildHaEventLogView({ p, archive, filter: evFilter, query: evQuery })
+                  : renderRawDetailsHtml(p)}
+              </div>
+            </div>
+          `;
+          stage.querySelectorAll("[data-rawsub]").forEach((b) => {
+            b.addEventListener("click", () => {
+              rawSub = b.dataset.rawsub;
+              renderRawTab(false);
+            });
           });
-        }
+          if (rawSub === "timeline") {
+            stage.querySelectorAll("[data-evf]").forEach((b) => {
+              b.addEventListener("click", () => {
+                evFilter = b.dataset.evf;
+                renderRawTab(false);
+              });
+            });
+            const qIn = stage.querySelector("#ha-ev-search");
+            if (qIn) {
+              if (preserveFocus) {
+                qIn.focus();
+                if (prevSel != null) qIn.setSelectionRange(prevSel, prevSel);
+              }
+              qIn.addEventListener("input", () => {
+                evQuery = qIn.value;
+                renderRawTab(true);
+              });
+            }
+            const copyLogBtn = stage.querySelector("#btn-copy-ha-log");
+            if (copyLogBtn) {
+              copyLogBtn.addEventListener("click", async () => {
+                const txt = typeof p.ha_event_log === "string" && p.ha_event_log
+                  ? p.ha_event_log
+                  : JSON.stringify(archive || {}, null, 2);
+                const ok = await copyTextToClipboard(txt);
+                if (ok) {
+                  copyLogBtn.innerHTML = `${mdiIcon("mdi:check", 13)} Copied`;
+                  showToast("Copied HA event JSON", { type: "success" });
+                  setTimeout(() => { copyLogBtn.textContent = "Copy JSON"; }, 1800);
+                } else {
+                  showToast("Copy failed on this browser", { type: "error" });
+                }
+              });
+            }
+          } else {
+            const copyRawBtn = stage.querySelector("#btn-copy-raw");
+            if (copyRawBtn) {
+              copyRawBtn.addEventListener("click", async () => {
+                const rawText = p.raw_telemetry || p.slicer_settings || "";
+                const ok = await copyTextToClipboard(rawText);
+                if (ok) {
+                  copyRawBtn.innerHTML = `${mdiIcon("mdi:check", 13)} Copied`;
+                  showToast("Copied raw telemetry JSON", { type: "success" });
+                  setTimeout(() => { copyRawBtn.textContent = "Copy Raw JSON"; }, 1800);
+                } else {
+                  showToast("Copy failed on this browser", { type: "error" });
+                }
+              });
+            }
+          }
+        };
+        renderRawTab(false);
       }
     } else if (key === "projects") {
       let masterSortMode = "newest";
@@ -1241,6 +1415,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       if (!projFiles.length && p.id && !fetchedFreshProjects) {
         fetchedFreshProjects = true;
         vaultFetch(hass, "/api/projects").then((r) => r.ok ? r.json() : null).then((idx) => {
+          if (isStale()) return;
           const fresh = idx?.projects?.[String(p.id)];
           if (Array.isArray(fresh) && fresh.length) {
             projFiles = fresh;
@@ -1253,6 +1428,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       stage.innerHTML = `<span style="color:var(--secondary-text-color, #8B939F);font-size:var(--bh-fs-sm);">Loading WebGL 3D &amp; G-Code viewer…</span>`;
       try {
         const tok = await ensureHaToken(hass);
+        if (isStale()) return;
         const _selfUrl = new URL(import.meta.url);
         const _isDevBundle = _selfUrl.pathname.includes("/bambu-hub-dev/");
         const _distMatch = _selfUrl.pathname.match(/\/bambu-hub-(?:dist|dev)\/(v\d+)\//);
@@ -1261,8 +1437,9 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
             ? new URL(`../bambu-3d-viewer.js?${_vTag}`, _selfUrl).href
             : new URL(`bambu-3d-viewer.js?${_vTag}`, _selfUrl.pathname.includes("/bambu-hub-dist/") ? new URL("../../../", _selfUrl) : new URL("../../", _selfUrl)).href;
           const mod = await import(_viewerUrl);
+        if (isStale()) return;
         if (_active3dCleanup) { try { _active3dCleanup(); } catch (_) {} _active3dCleanup = null; }
-        _active3dCleanup = mod.mountBambu3DViewer(stage, {
+        const cleanup3d = mod.mountBambu3DViewer(stage, {
           vaultBase: getVaultBase(),
           token: tok,
           printId: p.id,
@@ -1275,7 +1452,13 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
           currentLayer: p.isLive ? (Number(p.curLayer) || 0) : 0,
           openSelectMenu: openCustomSelectMenu,
         });
+        if (isStale()) {
+          try { cleanup3d?.(); } catch (_) {}
+          return;
+        }
+        _active3dCleanup = cleanup3d;
       } catch (err) {
+        if (isStale()) return;
         stage.innerHTML = `<span style="color:var(--bh-err-fg);font-size:var(--bh-fs-sm);">3D WebGL viewer failed to load: ${escHtml(err?.message || err)}</span>`;
       }
     } else if (key === "livegcode") {
@@ -1284,6 +1467,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         stage.innerHTML = `<span style="color:var(--secondary-text-color, #8B939F);font-size:var(--bh-fs-sm);">Loading G-code for Layer ${lyr}…</span>`;
         try {
           let tok = await ensureHaToken(hass);
+          if (isStale()) return;
           const url = `${getVaultBase()}/api/live-gcode?task=${encodeURIComponent(p.name || "")}&gcode=${encodeURIComponent(p.gcode_file || "")}&layer=${lyr}`;
           let res = await fetch(url, { headers: tok ? { Authorization: `Bearer ${tok}` } : {} });
           if (res.status === 401 && typeof hass?.auth?.refreshAccessToken === "function") {
@@ -1292,6 +1476,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
             res = await fetch(url, { headers: tok ? { Authorization: `Bearer ${tok}` } : {} });
           }
           const dg = await res.json().catch(() => ({}));
+          if (isStale()) return;
           if (!res.ok || dg.error) throw new Error(dg.error || `HTTP ${res.status}`);
           const liveNow = extractLivePrint(hass, prefix);
           const liveCur = liveNow?.curLayer || p.curLayer || lyr;
@@ -1322,6 +1507,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
             loadLayerGcode(viewLayer);
           });
         } catch (err) {
+          if (isStale()) return;
           stage.innerHTML = `<span style="color:var(--bh-err-fg);font-size:var(--bh-fs-sm);">Live G-code unavailable: ${escHtml(err?.message || err)}</span>`;
         }
       };
@@ -1338,9 +1524,33 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         const defs = isEnderPrint ? getEnderTelemetrySeriesDefs("ender_s1_plus") : getTelemetrySeriesDefs(prefix);
         const allEids = [...defs.thermals, ...defs.fans, ...defs.ams].map((s) => s.id);
         const res = await fetchTelemetryHistory(hass, prefix, winStart, winEnd, allEids, { maxBuckets: 360 });
-        if (modalDisposed) return;
-        telCache = { winStart, winEnd, defs, seriesData: res.seriesData, resolutionLabel: res.resolutionLabel };
+        if (isStale()) return;
+        let seriesData = res.seriesData || {};
+        let resolutionLabel = res.resolutionLabel;
+        const hasLivePts = Object.values(seriesData).some((arr) => Array.isArray(arr) && arr.length >= 2);
+        if (!hasLivePts && p.id && !p.isLive) {
+          try {
+            if (!p._detailsLoaded && p.ha_event_log === undefined) {
+              const det = await loadPrintDetails(hass, p.id);
+              if (isStale()) return;
+              p.slicer_settings = det.slicer_settings || "";
+              p.raw_telemetry = det.raw_telemetry || "";
+              p.ha_event_log = det.ha_event_log || "";
+              if (Array.isArray(det.events) && det.events.length && (!Array.isArray(p.events) || !p.events.length)) {
+                p.events = det.events;
+              }
+              p._detailsLoaded = true;
+            }
+            const archSeries = archivedSeriesToTelemetry(parseHaEventArchive(p.ha_event_log), prefix);
+            if (archSeries) {
+              seriesData = archSeries;
+              resolutionLabel = "Archived HA Snapshot";
+            }
+          } catch (_) {}
+        }
+        telCache = { winStart, winEnd, defs, seriesData, resolutionLabel };
       }
+      if (isStale()) return;
       renderPrintTelemetry();
     } else if (key === "tl") {
       stage.innerHTML = `<span style="color:var(--secondary-text-color, #8B939F);font-size:var(--bh-fs-sm);">Resolving timelapse stream…</span>`;
@@ -1349,29 +1559,42 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
           type: "media_source/resolve_media",
           media_content_id: `media-source://media_source/timelapses/${p.timelapse_file}`,
         });
-        if (modalDisposed) return;
+        if (isStale()) return;
         if (res?.url) {
           stage.innerHTML = `<video controls autoplay loop muted playsinline src="${escHtml(res.url)}"></video>`;
         } else {
           stage.innerHTML = `<span style="color:var(--bh-err-fg);font-size:var(--bh-fs-sm);">Could not resolve timelapse URL.</span>`;
         }
       } catch (err) {
-        if (modalDisposed) return;
+        if (isStale()) return;
         stage.innerHTML = `<span style="color:var(--bh-err-fg);font-size:var(--bh-fs-sm);">Timelapse error: ${escHtml(err?.message || err)}</span>`;
       }
     }
   };
 
-  let activeTabKey = initialTab && tabs.some((t) => t.key === initialTab) ? initialTab : (initialTab === "mobinfo" ? "mobinfo" : tabs[0].key);
+  const narrowLayout = typeof window !== "undefined" && window.innerWidth <= 780;
+  let activeTabKey = (opts?.openEdit && narrowLayout)
+    ? "mobinfo"
+    : (initialTab && tabs.some((t) => t.key === initialTab) ? initialTab : (initialTab === "mobinfo" ? "mobinfo" : tabs[0].key));
   const selectTab = (k) => {
     activeTabKey = k;
     showTab(k);
   };
   sr.querySelectorAll(".m-tab").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
+  sr.querySelectorAll(".btn-jump-ha-log").forEach((b) => b.addEventListener("click", () => selectTab("raw")));
   selectTab(activeTabKey);
 
+  let isEditDirtyFn = () => false;
+  let requestCloseFn = () => {
+    window.removeEventListener("keydown", onKey);
+    window._bambuModalEscHandler = null;
+    closePrintModal();
+  };
+  let requestActionIfClean = (_fn) => _fn();
+  let isEditingOpen = () => Boolean(sr.getElementById("edit-print-box")?.classList.contains("open"));
+
   const stepPrint = (delta) => {
-    if (!hasNav) return;
+    if (!hasNav || isEditingOpen()) return;
     const nextIdx = navIdx + delta;
     if (nextIdx < 0 || nextIdx >= navItems.length) return;
     const target = navItems[nextIdx];
@@ -1383,7 +1606,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         window.history.replaceState(null, "", url.pathname + url.search + url.hash);
       }
     } catch (_) {}
-    openPrintModal(hass, prefix, target, activeTabKey, navItems);
+    openPrintModal(hass, prefix, target, activeTabKey, navItems, { pushHistory: false });
   };
   sr.getElementById("btn-prev-p")?.addEventListener("click", () => stepPrint(-1));
   sr.getElementById("btn-next-p")?.addEventListener("click", () => stepPrint(1));
@@ -1396,14 +1619,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
     return path.some((el) => el && el.tagName && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable));
   };
   const onKey = (ev) => {
-    if (ev.key === "Escape") {
-      if (closeLightbox()) return;
-      window.removeEventListener("keydown", onKey);
-      window._bambuModalEscHandler = null;
-      closePrintModal();
-      return;
-    }
-    if (hasNav && !activeLightbox && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !isTypingTarget(ev)) {
+    if (hasNav && !activeLightbox && !isEditingOpen() && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !isTypingTarget(ev)) {
       if (ev.key === "ArrowLeft") {
         ev.preventDefault();
         stepPrint(-1);
@@ -1423,6 +1639,12 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
     let draftStatus = p.status || "Success";
     let pendingEdit = null;
     let editBase = null;
+    const confirmBox = sr.getElementById("edit-confirm-box");
+    const confirmBody = sr.getElementById("edit-confirm-body");
+    const hideConfirm = () => {
+      pendingEdit = null;
+      if (confirmBox) confirmBox.style.display = "none";
+    };
     const syncEditFields = () => {
       draftStatus = p.status || "Success";
       editBox.querySelectorAll(".st-pill").forEach((b) => b.classList.toggle("active", b.dataset.st === draftStatus));
@@ -1534,14 +1756,69 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       renderSpoolPickers();
     };
     const editBtnHtml = `${mdiIcon("mdi:pencil-outline", 13)} Edit`;
+    const discardBox = sr.getElementById("edit-discard-box");
+    let pendingDiscardAction = null;
+    const hideDiscard = () => {
+      pendingDiscardAction = null;
+      if (discardBox) discardBox.style.display = "none";
+    };
+    const showDiscard = (onDiscard) => {
+      pendingDiscardAction = onDiscard;
+      if (discardBox) {
+        discardBox.style.display = "block";
+        discardBox.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+        sr.getElementById("btn-discard-keep")?.focus?.();
+      }
+    };
+    sr.getElementById("btn-discard-keep")?.addEventListener("click", hideDiscard);
+    sr.getElementById("btn-discard-yes")?.addEventListener("click", () => {
+      const fn = pendingDiscardAction;
+      hideDiscard();
+      if (typeof fn === "function") fn();
+    });
+    isEditDirtyFn = () => {
+      if (!editBox.classList.contains("open") || !editBase) return false;
+      const wVal = parseFloat(sr.getElementById("edit-weight")?.value ?? "0");
+      const cVal = parseFloat(sr.getElementById("edit-cost")?.value ?? "0");
+      const sVal = (sr.getElementById("edit-spool-id")?.value || "").trim();
+      const nVal = (sr.getElementById("edit-notes")?.value || "").trim();
+      const oldSids = parseSpoolIds(editBase.spool_id).join(", ");
+      const newSids = parseSpoolIds(sVal).join(", ");
+      return draftStatus !== editBase.status
+        || nVal !== editBase.notes
+        || newSids !== oldSids
+        || (Number.isFinite(wVal) && Math.abs(wVal - editBase.weight_g) > 0.05)
+        || (Number.isFinite(cVal) && Math.abs(cVal - editBase.cost) >= 0.01);
+    };
+    requestActionIfClean = (fn) => {
+      if (isEditDirtyFn()) {
+        showDiscard(fn);
+        return false;
+      }
+      fn();
+      return true;
+    };
+    requestCloseFn = () => requestActionIfClean(() => {
+      window.removeEventListener("keydown", onKey);
+      window._bambuModalEscHandler = null;
+      closePrintModal();
+    });
     editBtn.addEventListener("click", () => {
       const opening = !editBox.classList.contains("open");
       if (opening) {
+        hideDiscard();
         syncEditFields();
         ensureSpoolInv();
+        editBox.classList.add("open");
+        editBtn.innerHTML = "Close";
+        return;
       }
-      editBox.classList.toggle("open", opening);
-      editBtn.innerHTML = opening ? "Close" : editBtnHtml;
+      requestActionIfClean(() => {
+        hideConfirm();
+        hideDiscard();
+        editBox.classList.remove("open");
+        editBtn.innerHTML = editBtnHtml;
+      });
     });
     if (opts?.openEdit && !editBox.classList.contains("open")) {
       syncEditFields();
@@ -1557,12 +1834,6 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         }
       });
     }
-    const confirmBox = sr.getElementById("edit-confirm-box");
-    const confirmBody = sr.getElementById("edit-confirm-body");
-    function hideConfirm() {
-      pendingEdit = null;
-      if (confirmBox) confirmBox.style.display = "none";
-    }
     ["edit-weight", "edit-cost", "edit-spool-id", "edit-notes"].forEach((id) => {
       const el = sr.getElementById(id);
       if (el) {
@@ -1571,9 +1842,12 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       }
     });
     sr.getElementById("btn-edit-cancel")?.addEventListener("click", () => {
-      hideConfirm();
-      editBox.classList.remove("open");
-      editBtn.innerHTML = editBtnHtml;
+      requestActionIfClean(() => {
+        hideConfirm();
+        hideDiscard();
+        editBox.classList.remove("open");
+        editBtn.innerHTML = editBtnHtml;
+      });
     });
     editBox.querySelectorAll(".st-pill").forEach((b) => {
       b.addEventListener("click", () => {
@@ -1811,20 +2085,43 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
   const tagInEl = sr.getElementById("tag-custom-in");
   const tagAddBtn = sr.getElementById("tag-add-btn");
   let currentTags = Array.isArray(p.tags) ? [...p.tags] : [];
+  let tagSaveChain = Promise.resolve();
   const tagPresets = getTagPresets();
   const PRESETS = tagPresets.map((t) => t.name);
   const tagColor = (t) => getTagPalette(t, tagPresets, isLightTheme(hass));
-  const commitTags = async (nextTags) => {
+  const mutateTag = (tagName, mode) => {
+    const tg = String(tagName || "").trim();
+    if (!tg) return;
+    const prevSnapshot = [...currentTags];
+    const apply = (arr) => {
+      const has = arr.some((x) => x.toLowerCase() === tg.toLowerCase());
+      if (mode === "add") return has ? arr : [...arr, tg];
+      if (mode === "remove") return arr.filter((x) => x.toLowerCase() !== tg.toLowerCase());
+      return has ? arr.filter((x) => x.toLowerCase() !== tg.toLowerCase()) : [...arr, tg];
+    };
+    currentTags = apply(currentTags);
+    p.tags = [...currentTags];
+    renderTagPills();
     if (tagStatusEl) { tagStatusEl.textContent = "Saving..."; tagStatusEl.style.color = "#9AA3B0"; }
-    try {
-      currentTags = await savePrintTags(hass, p.id, nextTags);
-      p.tags = currentTags;
-      renderTagPills();
-      if (tagStatusEl) { tagStatusEl.textContent = "Saved"; tagStatusEl.style.color = "#00C84D"; }
-      window.dispatchEvent(new CustomEvent("bambu-tags-updated", { detail: { id: p.id, tags: currentTags } }));
-    } catch (e) {
-      if (tagStatusEl) { tagStatusEl.textContent = "Error"; tagStatusEl.style.color = "#E05252"; }
-    }
+    tagSaveChain = tagSaveChain.then(async () => {
+      const desired = [...currentTags];
+      try {
+        const saved = await savePrintTags(hass, p.id, desired);
+        // Only adopt server reply if no newer optimistic edit is queued behind us
+        if (JSON.stringify(currentTags) === JSON.stringify(desired)) {
+          currentTags = saved;
+          p.tags = saved;
+          renderTagPills();
+        }
+        if (tagStatusEl) { tagStatusEl.textContent = "Saved"; tagStatusEl.style.color = "#00C84D"; }
+        window.dispatchEvent(new CustomEvent("bambu-tags-updated", { detail: { id: p.id, tags: currentTags } }));
+      } catch (_e) {
+        currentTags = prevSnapshot;
+        p.tags = prevSnapshot;
+        renderTagPills();
+        if (tagStatusEl) { tagStatusEl.textContent = "Error"; tagStatusEl.style.color = "#E05252"; }
+      }
+    });
   };
   const renderTagPills = () => {
     if (!tagPillsEl) return;
@@ -1841,36 +2138,20 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       return `<button type="button" class="tag-tog" data-tag="${escHtml(t)}" style="appearance:none;border-radius:3px;padding:3px 8px;font-size:var(--bh-fs-sm);font-weight:700;cursor:pointer;${st}">${active ? `${mdiIcon("mdi:check", 13)} ` : "+ "}${escHtml(t)}</button>`;
     }).join("");
     tagPillsEl.querySelectorAll(".tag-tog").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const tg = btn.dataset.tag;
-        const exists = currentTags.some((x) => x.toLowerCase() === tg.toLowerCase());
-        const next = exists ? currentTags.filter((x) => x.toLowerCase() !== tg.toLowerCase()) : [...currentTags, tg];
-        commitTags(next);
-      });
+      btn.addEventListener("click", () => mutateTag(btn.dataset.tag, "toggle"));
     });
   };
   renderTagPills();
   const addCustomTag = () => {
     const val = (tagInEl?.value || "").trim();
     if (!val) return;
-    if (!currentTags.some((x) => x.toLowerCase() === val.toLowerCase())) {
-      commitTags([...currentTags, val]);
-    }
+    mutateTag(val, "add");
     tagInEl.value = "";
   };
   tagAddBtn?.addEventListener("click", addCustomTag);
   tagInEl?.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addCustomTag(); } });
 
-  sr.getElementById("btn-x").addEventListener("click", () => {
-    window.removeEventListener("keydown", onKey);
-    closePrintModal();
-  });
-  sr.getElementById("bd").addEventListener("click", (ev) => {
-    if (ev.target.id === "bd") {
-      window.removeEventListener("keydown", onKey);
-      closePrintModal();
-    }
-  });
+  sr.getElementById("btn-x").addEventListener("click", () => requestCloseFn());
 
   sr.getElementById("btn-curve").addEventListener("click", () => {
     closePrintModal();
@@ -1888,8 +2169,12 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
     }
   });
 
-  sr.getElementById("btn-requeue")?.addEventListener("click", async () => {
+  const requeueBtn = sr.getElementById("btn-requeue");
+  requeueBtn?.addEventListener("click", async () => {
+    if (requeueBtn.disabled) return;
+    requeueBtn.disabled = true;
     const stEl = sr.getElementById("rq-status");
+    stEl.style.color = "";
     stEl.textContent = "Adding to queue…";
     try {
       if (p.id && !p.isLive && !p._detailsLoaded && p.has_slicer && !p.slicer_settings) {
@@ -1909,6 +2194,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       const singleSid = /^\d+$/.test(rawSid)
         ? Number(rawSid)
         : (Array.isArray(p.spools) && p.spools.length === 1 && p.spools[0]?.spool_id != null ? Number(p.spools[0].spool_id) : null);
+      const rqEst = computeRequeueEstimate(p);
       await callQueueAction(hass, "add", {
         printer_id: normalizePrinterId(p.printer_id),
         name: p.name,
@@ -1918,20 +2204,70 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         spool_id: Number.isFinite(singleSid) ? singleSid : null,
         color: pc.cols[0] || "#00AE42",
         nozzle: nozMatch ? `${nozMatch[1]}mm` : "0.4mm",
-        est_grams: p.weight_g || 0,
-        est_duration: p.duration || "",
+        est_grams: rqEst.est_grams,
+        est_duration: rqEst.est_duration,
         cover_url: p.cover_url || "",
         source_print_id: p.id,
-        notes: `Re-queued from Print #${p.id}`,
+        notes: rqEst.notes,
       });
       stEl.textContent = "Added to Print Queue";
     } catch (err) {
       stEl.style.color = "#F87171";
       stEl.textContent = `Queue error: ${err?.message || err}`;
+    } finally {
+      requeueBtn.disabled = false;
     }
   });
 
+  if (p.isLive) {
+    host._bhUpdateLive = (nextHass) => {
+      if (modalDisposed || !nextHass) return;
+      const liveNow = extractLivePrint(nextHass, prefix);
+      const badgeEl = sr.getElementById("hdr-status-badge");
+      const titleEl = sr.getElementById("hdr-print-title");
+      const etaLblEl = sr.getElementById("spec-eta-lbl");
+      const etaValEl = sr.getElementById("spec-eta-val");
+      const durValEl = sr.getElementById("spec-dur-val");
+      const wValEl = sr.getElementById("spec-weight-val");
+      if (!liveNow) {
+        const rawSt = String(nextHass?.states?.[`sensor.${prefix}_print_status`]?.state || "finish").toLowerCase();
+        const finLabel = rawSt === "failed" ? "Failed" : (rawSt === "cancelled" ? "Cancelled" : "Finished");
+        if (badgeEl) {
+          badgeEl.textContent = finLabel;
+          badgeEl.className = `badge ${rawSt === "failed" ? "failed" : rawSt === "cancelled" ? "cancelled" : ""}`;
+        }
+        if (titleEl) titleEl.textContent = `${finLabel}: ${p.name}`;
+        if (etaLblEl) etaLblEl.textContent = "Finished";
+        return;
+      }
+      Object.assign(p, liveNow);
+      if (badgeEl) {
+        badgeEl.textContent = liveNow.status || "Printing";
+        badgeEl.className = `badge ${liveNow.isPaused ? "cancelled" : ""}`;
+      }
+      if (titleEl) titleEl.textContent = `● LIVE: ${liveNow.name || p.name}`;
+      if (etaValEl && liveNow.eta_ms) etaValEl.textContent = fmtClock(liveNow.eta_ms, true);
+      if (durValEl && liveNow.duration) durValEl.textContent = liveNow.duration;
+      if (wValEl && liveNow.weight_g != null) wValEl.textContent = `${liveNow.weight_g} g`;
+    };
+  }
   document.body.appendChild(host);
+  const modalShell = mountModalShell({
+    key: "print",
+    hostEl: host,
+    backdropEl: sr.getElementById("bd"),
+    focusEl: sr.getElementById("btn-x"),
+    pushHistory: opts?.pushHistory !== false,
+    onEscape: () => Boolean(closeLightbox()),
+    onRequestClose: (reason) => {
+      if (reason === "popstate" || reason === "navigation") {
+        closePrintModal();
+        return;
+      }
+      requestCloseFn();
+    },
+  });
+  host._onModalCleanup = () => modalShell.unmount();
   _activeModal = host;
 }
 

@@ -19,15 +19,28 @@ export function activityHeatmap(prints) {
 export function reliabilityMatrix(prints, detectMaterial) {
   const rows = new Map();
   for (const p of Array.isArray(prints) ? prints : []) {
-    const mat = detectMaterial(p?.filament || "") || "Unknown";
-    const r = rows.get(mat) || { material: mat, prints: 0, ok: 0, fail: 0, cancel: 0, paused: 0 };
+    const srows = Array.isArray(p?.spools) ? p.spools.filter(Boolean) : [];
+    const mats = new Set();
+    if (srows.length) {
+      for (const s of srows) {
+        const mRaw = String(s?.material || "").trim().toUpperCase();
+        const mat = mRaw || detectMaterial(s?.name || "") || "Unknown";
+        mats.add(mat);
+      }
+    } else {
+      mats.add(detectMaterial(p?.filament || "") || "Unknown");
+    }
     const st = String(p?.status || "").toLowerCase();
-    r.prints++;
-    if (st === "success") r.ok++;
-    else if (st === "cancelled") r.cancel++;
-    else r.fail++;
-    if (Array.isArray(p?.pauses) && p.pauses.length) r.paused++;
-    rows.set(mat, r);
+    const hasPause = Array.isArray(p?.pauses) && p.pauses.length > 0;
+    for (const mat of mats) {
+      const r = rows.get(mat) || { material: mat, prints: 0, ok: 0, fail: 0, cancel: 0, paused: 0 };
+      r.prints++;
+      if (st === "success") r.ok++;
+      else if (st === "cancelled") r.cancel++;
+      else r.fail++;
+      if (hasPause) r.paused++;
+      rows.set(mat, r);
+    }
   }
   return [...rows.values()]
     .map((r) => ({ ...r, rate: r.ok + r.fail ? Math.round((100 * r.ok) / (r.ok + r.fail)) : null }))
@@ -83,14 +96,33 @@ export function spoolUsage(prints, limit = 8) {
 export function colorWaffle(prints, familyOf, cells = 100) {
   const m = new Map();
   let tot = 0;
+  const add = (hex, g, seenFams) => {
+    if (g <= 0) return;
+    const fam = familyOf(hex);
+    const r = m.get(fam) || { family: fam, grams: 0, prints: 0, hex };
+    r.grams += g;
+    if (!seenFams.has(fam)) { r.prints++; seenFams.add(fam); }
+    if (!r.hex && hex) r.hex = hex;
+    tot += g;
+    m.set(fam, r);
+  };
   for (const p of Array.isArray(prints) ? prints : []) {
     const g = Number(p?.weight_g) || 0;
     if (g <= 0) continue;
-    const hex = String(p?.color || (Array.isArray(p?.colors) && p.colors[0]) || "").trim();
-    const fam = familyOf(hex);
-    const r = m.get(fam) || { family: fam, grams: 0, prints: 0, hex };
-    r.grams += g; r.prints++; tot += g;
-    m.set(fam, r);
+    const fallbackHex = String(p?.color || (Array.isArray(p?.colors) && p.colors[0]) || "").trim();
+    const srows = Array.isArray(p?.spools) ? p.spools.filter(Boolean) : [];
+    const seenFams = new Set();
+    if (srows.length) {
+      const totSg = srows.reduce((acc, s) => acc + Math.max(0, Number(s?.grams) || 0), 0);
+      const scale = totSg > 0 ? (g / totSg) : (1 / srows.length);
+      for (const s of srows) {
+        const sg = totSg > 0 ? (Math.max(0, Number(s?.grams) || 0) * scale) : (g * scale);
+        const hex = String(s?.color || fallbackHex).trim();
+        add(hex, sg, seenFams);
+      }
+    } else {
+      add(fallbackHex, g, seenFams);
+    }
   }
   const list = [...m.values()].sort((a, b) => b.grams - a.grams);
   let used = 0;

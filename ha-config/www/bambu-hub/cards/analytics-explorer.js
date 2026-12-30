@@ -9,6 +9,12 @@ import {
   wirePrinterFilterPills,
 } from "../core/printer-filter.js";
 import {
+  getAnalyticsSpan,
+  onAnalyticsSpanChange,
+  setAnalyticsSpan,
+  splitPrintHoursByDay,
+} from "../core/analytics-span.js";
+import {
   PREFIX_DEFAULT,
   attachChartTouchScrub,
   escHtml,
@@ -36,10 +42,11 @@ ha-card { width: calc(100% - 24px) !important; max-width: calc(100% - 24px) !imp
 export class BambuAnalyticsExplorer extends BambuBaseCard {
   constructor() {
     super();
+    const savedSpan = getAnalyticsSpan();
     this._hass = null;
-    this._rangeDays = 0;
-    this._dateFrom = "";
-    this._dateTo = "";
+    this._rangeDays = savedSpan.rangeDays;
+    this._dateFrom = savedSpan.dateFrom;
+    this._dateTo = savedSpan.dateTo;
     this._hoverIdx = null;
     this._hoverChart = null;
     this._hoverIsTouch = false;
@@ -50,6 +57,7 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
     this._ro = null;
     this._printerFilter = getPrinterFilter();
     this._unsubPf = null;
+    this._unsubSpan = null;
     this._allPrints = [];
     this._printsLoaded = false;
   }
@@ -78,6 +86,21 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
       this._syncPfPills();
       this._renderCharts(true);
     });
+    this._unsubSpan = onAnalyticsSpanChange((s) => {
+      if (s.rangeDays === this._rangeDays && s.dateFrom === this._dateFrom && s.dateTo === this._dateTo) return;
+      this._rangeDays = s.rangeDays;
+      this._dateFrom = s.dateFrom;
+      this._dateTo = s.dateTo;
+      this._syncSpanControls();
+      this._renderCharts(true);
+    });
+    const saved = getAnalyticsSpan();
+    if (saved.rangeDays !== this._rangeDays || saved.dateFrom !== this._dateFrom || saved.dateTo !== this._dateTo) {
+      this._rangeDays = saved.rangeDays;
+      this._dateFrom = saved.dateFrom;
+      this._dateTo = saved.dateTo;
+      this._syncSpanControls();
+    }
     this.listen(document, "visibilitychange", () => { if (!document.hidden) this._refreshTimeline(false); });
     this.listen(window, "location-changed", () => this._refreshTimeline(false));
     this.listen(window, "bambu-print-updated", () => this._refreshTimeline(true));
@@ -85,6 +108,7 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
   }
   disconnectedCallback() {
     if (typeof this._unsubPf === 'function') { this._unsubPf(); this._unsubPf = null; }
+    if (typeof this._unsubSpan === 'function') { this._unsubSpan(); this._unsubSpan = null; }
     super.disconnectedCallback();
     if (this._ro) { this._ro.disconnect(); this._ro = null; }
     if (this._rafHover) { cancelAnimationFrame(this._rafHover); this._rafHover = null; }
@@ -183,24 +207,14 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
     this._attachResizeObserver();
 
     const updateAnBadge = () => {
-      const sb = this.shadowRoot.getElementById("span-badge");
-      const rb = this.shadowRoot.getElementById("an-reset");
-      if (rb) rb.style.display = this._rangeDays !== 0 ? "inline-flex" : "none";
-      if (sb) {
-        if (this._rangeDays === -1) sb.textContent = `${this._dateFrom || "…"} → ${this._dateTo || "…"}`;
-        else sb.textContent = this._rangeDays === 0 ? "ALL TIME" : `LAST ${this._rangeDays}D`;
-      }
-      const detail = { rangeDays: this._rangeDays, dateFrom: this._dateFrom, dateTo: this._dateTo };
-      window.__bambuAnalyticsSpan = detail;
-      window.dispatchEvent(new CustomEvent("bambu-analytics-span", { detail }));
+      this._syncSpanControls();
+      setAnalyticsSpan({ rangeDays: this._rangeDays, dateFrom: this._dateFrom, dateTo: this._dateTo });
     };
+    this._syncSpanControls();
     this._syncPfPills();
     this.shadowRoot.querySelectorAll("[data-d]").forEach((b) => {
       b.addEventListener("click", () => {
         this._rangeDays = parseInt(b.dataset.d, 10);
-        this.shadowRoot.querySelectorAll("[data-d]").forEach((x) => x.classList.toggle("active", x === b));
-        const sp = this.shadowRoot.getElementById("an-span");
-        if (sp) sp.style.display = this._rangeDays === -1 ? "flex" : "none";
         updateAnBadge();
         this._renderCharts(true);
       });
@@ -209,8 +223,6 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
     this.shadowRoot.getElementById("an-to")?.addEventListener("change", (ev) => { this._dateTo = ev.target.value; updateAnBadge(); this._renderCharts(true); });
     this.shadowRoot.getElementById("an-reset")?.addEventListener("click", () => {
       this._rangeDays = 0; this._dateFrom = ""; this._dateTo = "";
-      const sp = this.shadowRoot.getElementById("an-span"); if (sp) sp.style.display = "none";
-      this.shadowRoot.querySelectorAll("[data-d]").forEach((x) => x.classList.toggle("active", x.dataset.d === "0"));
       updateAnBadge();
       this._renderCharts(true);
     });
@@ -252,6 +264,26 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
     });
   }
 
+  _syncSpanControls() {
+    if (!this.shadowRoot) return;
+    this.shadowRoot.querySelectorAll("[data-d]").forEach((x) => {
+      x.classList.toggle("active", parseInt(x.dataset.d, 10) === this._rangeDays);
+    });
+    const sp = this.shadowRoot.getElementById("an-span");
+    if (sp) sp.style.display = this._rangeDays === -1 ? "flex" : "none";
+    const fromEl = this.shadowRoot.getElementById("an-from");
+    if (fromEl && fromEl.value !== this._dateFrom) fromEl.value = this._dateFrom;
+    const toEl = this.shadowRoot.getElementById("an-to");
+    if (toEl && toEl.value !== this._dateTo) toEl.value = this._dateTo;
+    const sb = this.shadowRoot.getElementById("span-badge");
+    const rb = this.shadowRoot.getElementById("an-reset");
+    if (rb) rb.style.display = this._rangeDays !== 0 ? "inline-flex" : "none";
+    if (sb) {
+      if (this._rangeDays === -1) sb.textContent = `${this._dateFrom || "…"} → ${this._dateTo || "…"}`;
+      else sb.textContent = this._rangeDays === 0 ? "ALL TIME" : `LAST ${this._rangeDays}D`;
+    }
+  }
+
   _syncPfPills() {
     const slot = this.shadowRoot?.getElementById("an-pf-slot");
     if (!slot) return;
@@ -273,12 +305,21 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
       const dk = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
       const b = byDay.get(dk) || { d: dk, date: dk, ts: new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 12, 0).getTime(), grams: 0, hours: 0, cost: 0, ok: 0, fail: 0, canc: 0 };
       b.grams += Number(p.weight_g || 0);
-      b.hours += Number(p.duration_mins || 0) / 60;
       b.cost += Number(p.cost || 0);
       if (p.status === "Success") b.ok += 1;
       else if (p.status === "Cancelled") b.canc += 1;
       else b.fail += 1;
       byDay.set(dk, b);
+      const endTs = Number(p.end_ms || 0);
+      if (endTs > ts) {
+        for (const seg of splitPrintHoursByDay(ts, endTs)) {
+          const hb = byDay.get(seg.d) || { d: seg.d, date: seg.d, ts: seg.ts, grams: 0, hours: 0, cost: 0, ok: 0, fail: 0, canc: 0 };
+          hb.hours += seg.hours;
+          byDay.set(seg.d, hb);
+        }
+      } else {
+        b.hours += Number(p.duration_mins || 0) / 60;
+      }
     }
     const keys = [...byDay.keys()].sort();
     if (!keys.length) return [];
@@ -306,7 +347,7 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
         cum_grams: Math.round(cg * 10) / 10,
         cum_hours: Math.round(ch * 10) / 10,
         cum_cost: Math.round(cc * 100) / 100,
-        cum_rate: ctot ? Math.round((1000 * cok) / ctot) / 10 : 100,
+        cum_rate: ctot ? Math.round((1000 * cok) / ctot) / 10 : null,
       };
     });
   }
@@ -349,7 +390,8 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
     const spanCost = rows.reduce((a, r) => a + Number(r.cost || 0), 0);
     const spanOk = rows.reduce((a, r) => a + Number(r.ok || 0), 0);
     const spanFail = rows.reduce((a, r) => a + Number(r.fail || 0), 0);
-    const spanRate = (spanOk + spanFail) > 0 ? Math.round((spanOk / (spanOk + spanFail)) * 1000) / 10 : 100;
+    const spanRate = (spanOk + spanFail) > 0 ? Math.round((spanOk / (spanOk + spanFail)) * 1000) / 10 : null;
+    const fmtRate = (v) => (v == null ? "—" : `${v}%`);
     const mutedSub = (txt) => `<span style="font-size:0.86em;font-weight:500;color:var(--bh-text-muted,#8B939F);margin-left:3px;">(${escHtml(txt)})</span>`;
 
     // Precompute span-running totals for tooltips when filtered
@@ -363,7 +405,7 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
       r._span_hours = Math.round(runH * 10) / 10;
       r._span_grams = Math.round(runG);
       r._span_cost = Math.round(runC * 100) / 100;
-      r._span_rate = (runOk + runFail) > 0 ? Math.round((runOk / (runOk + runFail)) * 1000) / 10 : 100;
+      r._span_rate = (runOk + runFail) > 0 ? Math.round((runOk / (runOk + runFail)) * 1000) / 10 : null;
     });
 
     this.shadowRoot.getElementById("leg-cum").innerHTML = `
@@ -382,7 +424,7 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
       <span class="leg-item"><span class="leg-swatch" style="background:#00AE42;"></span>Ok</span>
       <span class="leg-item"><span class="leg-swatch" style="background:#E05252;"></span>Fail</span>
       <span class="leg-item"><span class="leg-swatch" style="background:#E5A00D;"></span>Canc</span>
-      <span class="leg-item"><span class="leg-swatch" style="background:#A855F7;"></span>Reliability <span class="leg-val">${isFiltered ? `${spanRate}%${mutedSub(`${last.cum_rate}% all`)}` : `${last.cum_rate}%`}</span></span>
+      <span class="leg-item"><span class="leg-swatch" style="background:#A855F7;"></span>Reliability <span class="leg-val">${isFiltered ? `${fmtRate(spanRate)}${mutedSub(`${fmtRate(last.cum_rate)} all`)}` : fmtRate(last.cum_rate)}</span></span>
     `;
 
     this._chartMeta = {};
@@ -490,13 +532,20 @@ export class BambuAnalyticsExplorer extends BambuBaseCard {
       if (hCanc > 0) s += `<rect x="${(xc - barW / 2).toFixed(1)}" y="${(padT + plotH - hOk - hFail - hCanc).toFixed(1)}" width="${barW.toFixed(1)}" height="${hCanc.toFixed(1)}" rx="1.5" fill="rgba(229,160,13,0.85)"/>`;
       return s;
     }).join("");
-    const rLine = rows.map((r, i) => `${i === 0 ? "M" : "L"}${xCenter(i).toFixed(1)},${yOf(r.cum_rate, 100).toFixed(1)}`).join("");
-    svg.innerHTML = `${this._buildAxesSvg(rows, padL, padT, plotW, plotH, maxCnt, "", 100, "%", xCenter)}${bars}<path d="${rLine}" fill="none" stroke="#A855F7" stroke-width="2.1"/><line id="axh-rel" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="var(--bh-lane-border, rgba(255,255,255,0.45))" stroke-width="1" visibility="hidden"/>`;
+    const fmtRel = (v) => (v == null ? "—" : `${v}%`);
+    let rLine = "";
+    let rOpen = false;
+    rows.forEach((r, i) => {
+      if (r.cum_rate == null || !Number.isFinite(Number(r.cum_rate))) { rOpen = false; return; }
+      rLine += `${rOpen ? "L" : "M"}${xCenter(i).toFixed(1)},${yOf(Number(r.cum_rate), 100).toFixed(1)}`;
+      rOpen = true;
+    });
+    svg.innerHTML = `${this._buildAxesSvg(rows, padL, padT, plotW, plotH, maxCnt, "", 100, "%", xCenter)}${bars}${rLine ? `<path d="${rLine}" fill="none" stroke="#A855F7" stroke-width="2.1"/>` : ""}<line id="axh-rel" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="var(--bh-lane-border, rgba(255,255,255,0.45))" stroke-width="1" visibility="hidden"/>`;
 
     this._chartMeta.rel = {
       rows, W, H, padL, padT, plotW, plotH, count: n, useCenters: true, xFn: xCenter,
-      scrubFn: (r) => `<span class="scrub-kv"><span class="leg-swatch" style="background:#00AE42;"></span><b>${r.ok} ok</b></span><span class="scrub-kv"><span class="leg-swatch" style="background:#E05252;"></span><b>${r.fail} fail</b></span>${r.canc ? `<span class="scrub-kv"><span class="leg-swatch" style="background:#E5A00D;"></span><b>${r.canc} canc</b></span>` : ""}<span class="scrub-kv"><span class="leg-swatch" style="background:#A855F7;"></span><b>${isFiltered ? `${r._span_rate}%` : `${r.cum_rate}%`}</b>${isFiltered ? ` <small style="color:var(--bh-text-muted);">(${r.cum_rate}%)</small>` : ""}</span><span class="scrub-kv"><span style="color:var(--bh-warn-fg);">$${Number(r.cost).toFixed(2)}</span></span>`,
-      htmlFn: (r) => `<div class="tt-row"><span>Successful</span><b style="color:var(--bh-accent-fg, #00C84D);">${r.ok}</b></div><div class="tt-row"><span>Failed</span><b style="color:var(--bh-err-fg, #E05252);">${r.fail}</b></div><div class="tt-row"><span>Cancelled</span><b style="color:var(--bh-warn-fg, #E5A00D);">${r.canc || 0}</b></div><div class="tt-row"><span>Daily Spend</span><b style="color:var(--bh-warn-fg, #F59E0B);">$${Number(r.cost).toFixed(2)}</b></div><div class="tt-row"><span>${isFiltered ? "Span Reliability" : "Cum. Reliability"}</span><b style="color:#C084FC;">${isFiltered ? `${r._span_rate}% <small style="color:var(--bh-text-muted);font-weight:500;">(${r.cum_rate}% all)</small>` : `${r.cum_rate}%`}</b></div>`,
+      scrubFn: (r) => `<span class="scrub-kv"><span class="leg-swatch" style="background:#00AE42;"></span><b>${r.ok} ok</b></span><span class="scrub-kv"><span class="leg-swatch" style="background:#E05252;"></span><b>${r.fail} fail</b></span>${r.canc ? `<span class="scrub-kv"><span class="leg-swatch" style="background:#E5A00D;"></span><b>${r.canc} canc</b></span>` : ""}<span class="scrub-kv"><span class="leg-swatch" style="background:#A855F7;"></span><b>${isFiltered ? fmtRel(r._span_rate) : fmtRel(r.cum_rate)}</b>${isFiltered ? ` <small style="color:var(--bh-text-muted);">(${fmtRel(r.cum_rate)})</small>` : ""}</span><span class="scrub-kv"><span style="color:var(--bh-warn-fg);">$${Number(r.cost).toFixed(2)}</span></span>`,
+      htmlFn: (r) => `<div class="tt-row"><span>Successful</span><b style="color:var(--bh-accent-fg, #00C84D);">${r.ok}</b></div><div class="tt-row"><span>Failed</span><b style="color:var(--bh-err-fg, #E05252);">${r.fail}</b></div><div class="tt-row"><span>Cancelled</span><b style="color:var(--bh-warn-fg, #E5A00D);">${r.canc || 0}</b></div><div class="tt-row"><span>Daily Spend</span><b style="color:var(--bh-warn-fg, #F59E0B);">$${Number(r.cost).toFixed(2)}</b></div><div class="tt-row"><span>${isFiltered ? "Span Reliability" : "Cum. Reliability"}</span><b style="color:#C084FC;">${isFiltered ? `${fmtRel(r._span_rate)} <small style="color:var(--bh-text-muted);font-weight:500;">(${fmtRel(r.cum_rate)} all)</small>` : fmtRel(r.cum_rate)}</b></div>`,
     };
   }
 

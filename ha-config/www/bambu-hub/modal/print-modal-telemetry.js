@@ -20,8 +20,8 @@ export function buildModalTelemetryView({ hass, p, pc, isEnderPrint, telCache, t
   const fixedMin = isFans ? 0 : (telGroup === "thermals" && !isEnderPrint ? 50 : undefined);
   const fixedMax = isFans ? 100 : undefined;
 
-  const W = Math.max(560, Math.round((stage.clientWidth || 720) - 30));
-  const H = Math.max(280, Math.round((stage.clientHeight || 420) - 105));
+  const W = Math.max(300, Math.round((stage.clientWidth || 720) - 24));
+  const H = Math.max(240, Math.round((stage.clientHeight || 420) - 105));
   const padL = 44, padR = isAms ? 42 : 14, padT = 18, padB = 24;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const spanMs = Math.max(60000, winEnd - winStart);
@@ -97,6 +97,23 @@ export function buildModalTelemetryView({ hass, p, pc, isEnderPrint, telCache, t
     }
   }
   svgParts.push(`</g>`);
+  // Overlay mid-print structured events (AMS auto-refills & HMS errors) as vertical dashed markers
+  const evList = Array.isArray(p?.events) ? p.events : [];
+  for (const ev of evList) {
+    if (!ev || !ev.at) continue;
+    const evTs = Date.parse(ev.at);
+    if (!Number.isFinite(evTs) || evTs < winStart || evTs > winEnd) continue;
+    const ex = xOf(evTs);
+    const isRefill = ev.type === "ams_auto_refill";
+    const mCol = isRefill ? "#F59E0B" : "#F87171";
+    const mLbl = isRefill
+      ? `REFILL ${String(ev.from_slot || "").replace(/^tray_/, "T")}→${String(ev.to_slot || "").replace(/^tray_/, "T")}`
+      : (ev.hms ? `HMS ${ev.hms.slice(-4)}` : "HMS");
+    svgParts.push(`<line x1="${ex.toFixed(1)}" y1="${padT}" x2="${ex.toFixed(1)}" y2="${padT + plotH}" stroke="${mCol}" stroke-width="1.3" stroke-dasharray="4 3" stroke-opacity="0.9"/>`);
+    const anchor = ex > (padL + plotW * 0.78) ? "end" : "start";
+    const tx = anchor === "end" ? ex - 4 : ex + 4;
+    svgParts.push(`<text x="${tx.toFixed(1)}" y="${(padT + 11).toFixed(1)}" fill="${mCol}" font-size="9.5" font-weight="700" text-anchor="${anchor}">${escHtml(mLbl)}</text>`);
+  }
   svgParts.push(`<line id="m-xh" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="${svgXh}" stroke-width="1" stroke-dasharray="3 3" visibility="hidden"/>`);
   groupList.forEach((s, idx) => {
     svgParts.push(`<circle id="m-dot-${idx}" r="3.5" fill="${s.color}" stroke="${svgDotBg}" stroke-width="1.4" visibility="hidden"/>`);

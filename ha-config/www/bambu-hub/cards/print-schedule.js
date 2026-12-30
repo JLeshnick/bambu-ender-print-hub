@@ -14,8 +14,16 @@ import {
   loadPrintTimeline,
 } from "../core/api.js";
 import {
+  formatSpanLabel,
+  getAnalyticsSpan,
+  isInWindow,
+  onAnalyticsSpanChange,
+  resolveWindow,
+} from "../core/analytics-span.js";
+import {
   getPrinterFilter,
   matchesPrinterFilter,
+  normalizePrinterId,
   onPrinterFilterChange,
 } from "../core/printer-filter.js";
 
@@ -80,23 +88,65 @@ ha-card { width: calc(100% - 24px) !important; max-width: calc(100% - 24px) !imp
       }
 `;
 
+/** DST-safe local calendar day span count (inclusive). */
+export function calendarDaySpanCount(startDayMs, endDayMs) {
+  return Math.max(1, Math.min(365, Math.round((endDayMs - startDayMs) / 86400000) + 1));
+}
+
+/** Fleet/per-printer duty cycle metrics (STAT-8): never adds two printers over 1x span. */
+export function computeDutyMetrics(prints, winStart, now, printerFilter = "all") {
+  let activeMs = 0;
+  let x2dMs = 0;
+  let enderMs = 0;
+  for (const p of Array.isArray(prints) ? prints : []) {
+    if (!matchesPrinterFilter(p?.printer_id, printerFilter)) continue;
+    const s = Math.max(winStart, Number(p?.start_ms || 0));
+    const e = Math.min(now, Number(p?.end_ms || 0));
+    if (e <= s) continue;
+    const dur = e - s;
+    activeMs += dur;
+    if (normalizePrinterId(p?.printer_id) === "ender_s1_plus") enderMs += dur;
+    else x2dMs += dur;
+  }
+  const spanRealMs = Math.max(3600000, now - winStart);
+  const printerCount = printerFilter === "all" ? 2 : 1;
+  const utilPct = Math.min(100, (activeMs / (spanRealMs * printerCount)) * 100).toFixed(1);
+  const avgHrsDay = (activeMs / 3600000 / Math.max(1, spanRealMs / 86400000)).toFixed(1);
+  return {
+    activeMs,
+    spanRealMs,
+    printerCount,
+    utilPct,
+    avgHrsDay,
+    byPrinter: {
+      x2dPct: Math.min(100, (x2dMs / spanRealMs) * 100).toFixed(1),
+      enderPct: Math.min(100, (enderMs / spanRealMs) * 100).toFixed(1),
+    },
+  };
+}
+
 /* =========================================================================
  * 3. <bambu-schedule-v4> — Real-Color 24h Swimlane Matrix + Click Popup Modal
  * ========================================================================= */
 export class BambuPrintSchedule extends BambuBaseCard {
   constructor() {
     super();
+    const savedSpan = getAnalyticsSpan();
     this._hass = null;
     this._days = 14;
-    this._dateFrom = "";
-    this._dateTo = "";
+    this._rangeDays = savedSpan.rangeDays;
+    this._dateFrom = savedSpan.dateFrom;
+    this._dateTo = savedSpan.dateTo;
     this._view = "swimlane";
     this._prints = [];
+    this._tlVersion = 0;
+    this._lastStatsUpd = "";
     this._selectedPrint = null;
     this._lastLoad = 0;
     this._lastRenderSig = "";
     this._printerFilter = getPrinterFilter();
     this._unsubPf = null;
+    this._unsubSpan = null;
   }
 
   setConfig(config) {
@@ -113,32 +163,39 @@ export class BambuPrintSchedule extends BambuBaseCard {
     const bump = () => {
       if (!this._hass) return;
       this._lastLoad = Date.now();
-      loadPrintTimeline(true).then((tl) => { this._prints = tl.prints || []; this._render(false); });
+      loadPrintTimeline(true).then((tl) => {
+        this._prints = tl.prints || [];
+        this._tlVersion = Number(tl.generated_ms || 0) || (this._tlVersion + 1);
+        this._render(true);
+      });
     };
     this.listen(document, "visibilitychange", () => { if (!document.hidden) bump(); });
     this.listen(window, "location-changed", bump);
-    this._onAnSpan = (ev) => this._applySpan(ev?.detail || {});
-    this.listen(window, "bambu-analytics-span", this._onAnSpan);
+    this.listen(window, "bambu-print-updated", bump);
+    this._unsubSpan = onAnalyticsSpanChange((d) => this._applySpan(d));
     this._unsubPf = onPrinterFilterChange((f) => {
       this._printerFilter = f;
+      this._syncSpanBadge();
       this._render(true);
     });
-    if (window.__bambuAnalyticsSpan) this._applySpan(window.__bambuAnalyticsSpan);
+    this._applySpan(getAnalyticsSpan());
   }
   disconnectedCallback() {
     if (typeof this._unsubPf === "function") { this._unsubPf(); this._unsubPf = null; }
+    if (typeof this._unsubSpan === "function") { this._unsubSpan(); this._unsubSpan = null; }
     super.disconnectedCallback();
+  }
+
+  _syncSpanBadge() {
+    const sb = this.shadowRoot?.getElementById("sched-span-badge");
+    if (sb) sb.textContent = formatSpanLabel(this._rangeDays, this._dateFrom, this._dateTo, this._printerFilter);
   }
 
   _applySpan(d) {
     this._rangeDays = Number.isFinite(d.rangeDays) ? d.rangeDays : 0;
     this._dateFrom = this._rangeDays === -1 ? (d.dateFrom || "") : "";
     this._dateTo = this._rangeDays === -1 ? (d.dateTo || "") : "";
-    const sb = this.shadowRoot?.getElementById("sched-span-badge");
-    if (sb) {
-      if (this._rangeDays === -1) sb.textContent = `${this._dateFrom || "…"} → ${this._dateTo || "…"}`;
-      else sb.textContent = this._rangeDays === 0 ? "ALL TIME" : `LAST ${this._rangeDays}D`;
-    }
+    this._syncSpanBadge();
     this._syncBtns();
     this._render(true);
   }
@@ -148,9 +205,16 @@ export class BambuPrintSchedule extends BambuBaseCard {
     if (!this._root) this._buildDOM();
     syncThemeClass(this.shadowRoot?.querySelector("ha-card"), hass);
     const now = Date.now();
-    if (now - this._lastLoad > 8000) {
+    const statsUpd = hass?.states?.["sensor.x2d_print_log_stats"]?.last_updated || "";
+    const statsChanged = Boolean(statsUpd && this._lastStatsUpd && statsUpd !== this._lastStatsUpd);
+    if (statsUpd) this._lastStatsUpd = statsUpd;
+    if (statsChanged || now - this._lastLoad > 8000) {
       this._lastLoad = now;
-      loadPrintTimeline().then((tl) => { this._prints = tl.prints || []; this._render(false); });
+      loadPrintTimeline(statsChanged).then((tl) => {
+        this._prints = tl.prints || [];
+        this._tlVersion = Number(tl.generated_ms || 0) || (this._tlVersion + 1);
+        this._render(statsChanged);
+      });
     } else this._render(false);
   }
 
@@ -186,7 +250,7 @@ export class BambuPrintSchedule extends BambuBaseCard {
     this.shadowRoot.querySelector("[data-view='heatmap']")?.addEventListener("click", () => {
       this._view = "heatmap"; this._syncBtns(); this._render(true);
     });
-    if (window.__bambuAnalyticsSpan) this._applySpan(window.__bambuAnalyticsSpan);
+    this._applySpan(getAnalyticsSpan());
   }
 
   _syncBtns() {
@@ -200,7 +264,7 @@ export class BambuPrintSchedule extends BambuBaseCard {
     const liveEnder = this._printerFilter !== "x2d" ? extractLiveEnderPrint(this._hass) : null;
     const liveJobs = [liveX2d, liveEnder].filter((j) => j && matchesPrinterFilter(j.printer_id || (j.id === "LIVE_ENDER" ? "ender_s1_plus" : "x2d"), this._printerFilter));
     const histLen = (this._hass?.states["sensor.x2d_print_log_stats"]?.attributes?.daily_history || []).length;
-    const sig = `${this._printerFilter}:${this._view}:${this._rangeDays || 0}:${this._dateFrom || ""}:${this._dateTo || ""}:${this._prints.length}:${this._prints[0]?.id || ""}:${histLen}:${liveJobs.length ? liveJobs.map((l) => `${l.id}:${l.name}:${l.progress}`).join("|") + ":" + Math.floor(Date.now() / 60000) : `idle:${Math.floor(Date.now() / 300000)}`}`;
+    const sig = `${this._printerFilter}:${this._view}:${this._rangeDays || 0}:${this._dateFrom || ""}:${this._dateTo || ""}:${this._tlVersion}:${this._prints.length}:${this._prints[0]?.id || ""}:${histLen}:${liveJobs.length ? liveJobs.map((l) => `${l.id}:${l.name}:${l.progress}`).join("|") + ":" + Math.floor(Date.now() / 60000) : `idle:${Math.floor(Date.now() / 300000)}`}`;
     if (!force && sig === this._lastRenderSig) return;
     this._lastRenderSig = sig;
 
@@ -208,26 +272,27 @@ export class BambuPrintSchedule extends BambuBaseCard {
     const allPrints = liveJobs.length ? [...liveJobs, ..._fPrints] : _fPrints;
     const validStarts = allPrints.map((p) => Number(p.start_ms || 0)).filter((t) => t > 0);
     const earliestPrintMs = validStarts.length ? Math.min(...validStarts) : (Date.now() - 86400000);
-    const now = this._dateTo ? Math.min(Date.now(), new Date(this._dateTo + "T23:59:59.999").getTime()) : Date.now();
-    let rawWinStart = earliestPrintMs;
-    if (this._rangeDays === -1 && this._dateFrom) rawWinStart = new Date(this._dateFrom + "T00:00:00").getTime();
-    else if (this._rangeDays > 0) rawWinStart = now - this._rangeDays * 86400 * 1000;
+    const win = resolveWindow(this._rangeDays, this._dateFrom, this._dateTo);
+    const now = this._rangeDays === -1 && this._dateTo ? Math.min(Date.now(), win.endMs) : Date.now();
+    const rawWinStart = this._rangeDays === 0 ? earliestPrintMs : win.startMs;
     const winStart = Math.max(rawWinStart, earliestPrintMs);
 
-    let activeMs = 0, winCount = 0;
+    let winCount = 0;
     for (const p of allPrints) {
       const s = Math.max(winStart, p.start_ms), e = Math.min(now, p.end_ms);
-      if (e > s) { activeMs += e - s; winCount++; }
+      if (this._rangeDays === 0 ? (e > s) : isInWindow(p.start_ms || p.end_ms || 0, win)) winCount++;
     }
-    const spanRealMs = Math.max(3600000, now - winStart);
-    const utilPct = Math.min(100, (activeMs / spanRealMs) * 100).toFixed(1);
-    const avgHrsDay = (activeMs / 3600000 / Math.max(1, spanRealMs / 86400000)).toFixed(1);
+    const duty = computeDutyMetrics(allPrints, winStart, now, this._printerFilter);
+    const { activeMs, utilPct, avgHrsDay } = duty;
 
     const kpiEl = this.shadowRoot.getElementById("kpis");
     if (kpiEl) {
       const totHrsWin = (activeMs / 3600000).toFixed(1);
+      const dutySub = this._printerFilter === "all"
+        ? ` <span style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--secondary-text-color,#8B939F);">X2D ${duty.byPrinter.x2dPct}% · S1+ ${duty.byPrinter.enderPct}%</span>`
+        : "";
       kpiEl.innerHTML = `
-        <div class="kpi"><div class="kpi-lbl">Duty Cycle</div><div class="kpi-val" style="color:var(--bh-accent-fg, #00C84D);">${utilPct}%</div></div>
+        <div class="kpi"><div class="kpi-lbl">Duty Cycle${this._printerFilter === "all" ? " (Avg)" : ""}</div><div class="kpi-val" style="color:var(--bh-accent-fg, #00C84D);">${utilPct}%${dutySub}</div></div>
         <div class="kpi"><div class="kpi-lbl">Total Active Hrs</div><div class="kpi-val">${totHrsWin} h</div></div>
         <div class="kpi"><div class="kpi-lbl">Avg Print Hrs / Day</div><div class="kpi-val">${avgHrsDay} h</div></div>
         <div class="kpi"><div class="kpi-lbl">Jobs in Window</div><div class="kpi-val">${winCount}</div></div>
@@ -243,6 +308,7 @@ export class BambuPrintSchedule extends BambuBaseCard {
         : (() => {
             const byD = new Map();
             for (const p of allPrints) {
+              if (p.isLive) continue;
               const dt = new Date(p.start_ms || p.end_ms || 0);
               const k = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`;
               const b = byD.get(k) || { d: k, hours: 0, grams: 0, ok: 0, fail: 0, canc: 0 };
@@ -272,18 +338,21 @@ export class BambuPrintSchedule extends BambuBaseCard {
       const endDayMs = Math.min(todayMidnight.getTime(), endDay.getTime());
       const earliestDay = new Date(earliestPrintMs);
       earliestDay.setHours(0, 0, 0, 0);
+      const endDayObj = new Date(endDayMs);
       let startDayMs = earliestDay.getTime();
       if (this._rangeDays === -1 && this._dateFrom) {
         startDayMs = Math.max(earliestDay.getTime(), new Date(this._dateFrom + "T00:00:00").getTime());
       } else if (this._rangeDays > 0) {
-        startDayMs = Math.max(earliestDay.getTime(), endDayMs - (this._rangeDays - 1) * 86400000);
+        const rdStart = new Date(endDayObj.getFullYear(), endDayObj.getMonth(), endDayObj.getDate() - (this._rangeDays - 1), 0, 0, 0, 0).getTime();
+        startDayMs = Math.max(earliestDay.getTime(), rdStart);
       }
-      const dayCount = Math.max(1, Math.min(365, Math.floor((endDayMs - startDayMs) / 86400000) + 1));
+      const dayCount = calendarDaySpanCount(startDayMs, endDayMs);
 
       for (let i = 0; i < dayCount; i++) {
-        const dayStart = new Date(endDayMs);
-        dayStart.setDate(dayStart.getDate() - i);
-        const sMs = dayStart.getTime(), eMs = sMs + 86400000;
+        const dayStart = new Date(endDayObj.getFullYear(), endDayObj.getMonth(), endDayObj.getDate() - i, 0, 0, 0, 0);
+        const nextDayStart = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate() + 1, 0, 0, 0, 0);
+        const sMs = dayStart.getTime(), eMs = nextDayStart.getTime();
+        const daySpanMs = Math.max(1, eMs - sMs);
         const isToday = sMs === todayMidnight.getTime();
         const lbl = isToday ? "Today" : dayStart.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
 
@@ -293,8 +362,8 @@ export class BambuPrintSchedule extends BambuBaseCard {
           const ps = Math.max(sMs, p.start_ms), pe = Math.min(eMs, p.end_ms);
           if (pe > ps) {
             dayActiveMs += pe - ps;
-            const leftPct = ((ps - sMs) / 86400000) * 100;
-            const widthPct = Math.max(0.45, ((pe - ps) / 86400000) * 100);
+            const leftPct = ((ps - sMs) / daySpanMs) * 100;
+            const widthPct = Math.max(0.45, ((pe - ps) / daySpanMs) * 100);
             const pc = getPrintColors(p);
             const failEdge = p.status === "Failed" ? "border-left:3px solid #E05252;" : (p.status === "Cancelled" ? "border-left:3px solid #E5A00D;" : "");
             blocks.push(`
@@ -306,10 +375,10 @@ export class BambuPrintSchedule extends BambuBaseCard {
           }
           if (p.isLive && p.eta_ms > p.end_ms) {
             const gs = Math.max(sMs, p.end_ms), ge = Math.min(eMs, p.eta_ms);
-            if (ge > gs) blocks.push(`<div class="p-eta" style="left:${(((gs - sMs) / 86400000) * 100).toFixed(2)}%;width:${(((ge - gs) / 86400000) * 100).toFixed(2)}%;"></div>`);
+            if (ge > gs) blocks.push(`<div class="p-eta" style="left:${(((gs - sMs) / daySpanMs) * 100).toFixed(2)}%;width:${(((ge - gs) / daySpanMs) * 100).toFixed(2)}%;"></div>`);
           }
         }
-        const nowMarker = isToday ? `<div class="now-line" style="left:${(((now - sMs) / 86400000) * 100).toFixed(2)}%;"></div>` : "";
+        const nowMarker = isToday ? `<div class="now-line" style="left:${(((now - sMs) / daySpanMs) * 100).toFixed(2)}%;"></div>` : "";
         const hrsTxt = dayActiveMs > 0 ? `${(dayActiveMs / 3600000).toFixed(1)}h` : "—";
         rows.push(`<div class="swim-row"><div class="day-lbl ${isToday ? "today" : ""}">${escHtml(lbl)}</div><div class="lane"><div class="lane-grid"></div>${blocks.join("")}${nowMarker}</div><div class="day-hrs">${hrsTxt}</div></div>`);
       }

@@ -73,6 +73,8 @@ export class BambuPrintQueueCard extends BambuBaseCard {
     this._selPrio = "Normal";
     this._selNoz = "0.4mm";
     this._spoolOpts = [];
+    this._printerFilter = getPrinterFilter();
+    this._selPrinter = this._printerFilter === "ender_s1_plus" ? "ender_s1_plus" : "x2d";
   }
 
   setConfig(config) {
@@ -99,6 +101,7 @@ export class BambuPrintQueueCard extends BambuBaseCard {
       this._syncPfPills();
       this._renderList();
     });
+    this._syncPfPills();
   }
   disconnectedCallback() {
     if (typeof this._unsubPf === "function") { this._unsubPf(); this._unsubPf = null; }
@@ -191,7 +194,7 @@ export class BambuPrintQueueCard extends BambuBaseCard {
       window.dispatchEvent(new CustomEvent("location-changed"));
     });
     this._syncPfPills();
-    const buildRestorePayload = (it) => ({
+    const buildRestorePayload = (it, index = undefined) => ({
       id: it.id || "",
       printer_id: normalizePrinterId(it.printer_id),
       name: it.name,
@@ -208,26 +211,49 @@ export class BambuPrintQueueCard extends BambuBaseCard {
       cover_url: it.cover_url || "",
       source_print_id: it.source_print_id ?? null,
       created_ms: it.created_ms || 0,
+      ...(Number.isInteger(index) ? { index } : {}),
     });
     this._buildRestorePayload = buildRestorePayload;
 
-    this.shadowRoot.getElementById("btn-clear-done")?.addEventListener("click", async () => {
-      const doneItems = (this._items || []).filter((x) => x.status === "done" && matchesPrinterFilter(x.printer_id, this._printerFilter));
-      const clearPayload = this._printerFilter !== "all" ? { printer_id: this._printerFilter } : {};
-      await callQueueAction(this._hass, "clear_done", clearPayload);
-      if (doneItems.length) {
-        showToast(`Cleared ${doneItems.length} completed job${doneItems.length > 1 ? "s" : ""}`, {
-          type: "info",
-          onUndo: async () => {
-            for (const it of doneItems) {
-              await callQueueAction(this._hass, "restore", buildRestorePayload(it));
-            }
-            this._refresh(true);
-            showToast("Restored cleared jobs", { type: "success" });
-          },
-        });
+    this._runQueueBtn = async (btn, fn, errLabel = "Queue save failed") => {
+      if (btn && btn.disabled) return;
+      if (btn) btn.disabled = true;
+      try {
+        return await fn();
+      } catch (err) {
+        showToast(`${errLabel}: ${err?.message || err}`, { type: "error" });
+        return undefined;
+      } finally {
+        if (btn) btn.disabled = false;
       }
-      this._refresh(true);
+    };
+
+    this.shadowRoot.getElementById("btn-clear-done")?.addEventListener("click", (ev) => {
+      const btn = ev.currentTarget;
+      this._runQueueBtn(btn, async () => {
+        const doneEntries = (this._items || [])
+          .map((item, idx) => ({ item, idx }))
+          .filter(({ item }) => item.status === "done" && matchesPrinterFilter(item.printer_id, this._printerFilter));
+        const clearPayload = this._printerFilter !== "all" ? { printer_id: this._printerFilter } : {};
+        await callQueueAction(this._hass, "clear_done", clearPayload);
+        if (doneEntries.length) {
+          showToast(`Cleared ${doneEntries.length} completed job${doneEntries.length > 1 ? "s" : ""}`, {
+            type: "info",
+            onUndo: async () => {
+              try {
+                for (const { item, idx } of doneEntries) {
+                  await callQueueAction(this._hass, "restore", buildRestorePayload(item, idx));
+                }
+                this._refresh(true);
+                showToast("Restored cleared jobs", { type: "success" });
+              } catch (err) {
+                showToast(`Restore failed: ${err?.message || err}`, { type: "error" });
+              }
+            },
+          });
+        }
+        this._refresh(true);
+      }, "Could not clear done jobs");
     });
     this.shadowRoot.getElementById("f-spool-btn")?.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -276,35 +302,38 @@ export class BambuPrintQueueCard extends BambuBaseCard {
     this.shadowRoot.getElementById("f-name")?.addEventListener("input", (ev) => {
       ev.currentTarget.style.borderColor = "";
     });
-    this.shadowRoot.getElementById("btn-submit")?.addEventListener("click", async () => {
+    this.shadowRoot.getElementById("btn-submit")?.addEventListener("click", (ev) => {
+      const btn = ev.currentTarget;
       const nameEl = this.shadowRoot.getElementById("f-name");
       const name = nameEl.value.trim();
       if (!name) {
         nameEl.style.borderColor = "#E05252";
         nameEl.focus();
-        showToast("Enter a job name", { type: "err" });
+        showToast("Enter a job name", { type: "error" });
         return;
       }
       nameEl.style.borderColor = "";
-      const opt = (this._spoolOpts || []).find((o) => String(o.value) === String(this._selSpool));
-      await callQueueAction(this._hass, "add", {
-        printer_id: normalizePrinterId(this._selPrinter),
-        name,
-        priority: this._selPrio || "Normal",
-        nozzle: this._selNoz || "0.4mm",
-        est_grams: parseFloat(this.shadowRoot.getElementById("f-grams").value || "0") || 0,
-        est_duration: this.shadowRoot.getElementById("f-dur").value.trim(),
-        notes: this.shadowRoot.getElementById("f-notes").value.trim(),
-        spool_id: opt?.sid ? Number(opt.sid) : null,
-        filament: opt?.filLabel || "",
-        material: opt?.mat || "PLA",
-        color: opt?.swatch || "#00AE42",
-      });
-      nameEl.value = "";
-      this.shadowRoot.getElementById("f-grams").value = "";
-      this.shadowRoot.getElementById("f-dur").value = "";
-      this.shadowRoot.getElementById("f-notes").value = "";
-      this._refresh(true);
+      this._runQueueBtn(btn, async () => {
+        const opt = (this._spoolOpts || []).find((o) => String(o.value) === String(this._selSpool));
+        await callQueueAction(this._hass, "add", {
+          printer_id: normalizePrinterId(this._selPrinter),
+          name,
+          priority: this._selPrio || "Normal",
+          nozzle: this._selNoz || "0.4mm",
+          est_grams: parseFloat(this.shadowRoot.getElementById("f-grams").value || "0") || 0,
+          est_duration: this.shadowRoot.getElementById("f-dur").value.trim(),
+          notes: this.shadowRoot.getElementById("f-notes").value.trim(),
+          spool_id: opt?.sid ? Number(opt.sid) : null,
+          filament: opt?.filLabel || "",
+          material: opt?.mat || "PLA",
+          color: opt?.swatch || "#00AE42",
+        });
+        nameEl.value = "";
+        this.shadowRoot.getElementById("f-grams").value = "";
+        this.shadowRoot.getElementById("f-dur").value = "";
+        this.shadowRoot.getElementById("f-notes").value = "";
+        this._refresh(true);
+      }, "Could not add job");
     });
   }
 
@@ -404,43 +433,56 @@ export class BambuPrintQueueCard extends BambuBaseCard {
               <div style="font-size:var(--bh-fs-sm);color:var(--secondary-text-color, #8B939F);margin-top:2px;">
                 ${escHtml(it.filament || it.material || "Any filament")}
                 ${it.nozzle ? ` · ${escHtml(it.nozzle)}` : ""}
-                ${it.est_grams ? ` · ${it.est_grams}g` : ""}
+                ${it.est_grams ? ` · ${escHtml(it.est_grams)}g` : ""}
                 ${it.est_duration ? ` · ${escHtml(it.est_duration)}` : ""}
                 ${it.notes ? ` · <i>${escHtml(it.notes)}</i>` : ""}
               </div>
             </div>
           </div>
           <div class="q-actions">
-            ${!isDone ? `<button class="icon-btn" data-act="up" data-id="${it.id}" data-tip="Move up">▲</button><button class="icon-btn" data-act="dn" data-id="${it.id}" data-tip="Move down">▼</button>` : ""}
-            <button class="icon-btn" data-act="toggle" data-id="${it.id}" data-cur="${it.status}">${isDone ? "Re-open" : `${mdiIcon("mdi:check", 13)} Done`}</button>
-            <button class="icon-btn" data-act="del" data-id="${it.id}" data-tip="Delete">${mdiIcon("mdi:close", 13)}</button>
+            ${!isDone ? `<button class="icon-btn" data-act="up" data-id="${escHtml(it.id)}" data-tip="Move up">▲</button><button class="icon-btn" data-act="dn" data-id="${escHtml(it.id)}" data-tip="Move down">▼</button>` : ""}
+            <button class="icon-btn" data-act="toggle" data-id="${escHtml(it.id)}" data-cur="${escHtml(it.status)}">${isDone ? "Re-open" : `${mdiIcon("mdi:check", 13)} Done`}</button>
+            <button class="icon-btn" data-act="del" data-id="${escHtml(it.id)}" data-tip="Delete">${mdiIcon("mdi:close", 13)}</button>
           </div>
         </div>
       `;
     }).join("");
 
     listEl.querySelectorAll(".icon-btn").forEach((b) => {
-      b.addEventListener("click", async () => {
+      b.addEventListener("click", () => {
         const act = b.dataset.act, id = b.dataset.id;
-        const movePrinter = getPrinterFilter();
-        if (act === "up") await callQueueAction(this._hass, "move", { id, dir: -1, printer_id: movePrinter });
-        else if (act === "dn") await callQueueAction(this._hass, "move", { id, dir: 1, printer_id: movePrinter });
-        else if (act === "toggle") await callQueueAction(this._hass, "status", { id, status: b.dataset.cur === "done" ? "queued" : "done" });
-        else if (act === "del") {
-          const removed = (this._items || []).find((x) => String(x.id) === String(id));
-          await callQueueAction(this._hass, "delete", { id });
-          if (removed) {
-            showToast(`Removed "${removed.name}" from queue`, {
-              type: "warn",
-              onUndo: async () => {
-                await callQueueAction(this._hass, "restore", this._buildRestorePayload(removed));
-                this._refresh(true);
-                showToast(`Restored "${removed.name}"`, { type: "success" });
-              },
-            });
+        const movePrinter = this._printerFilter || getPrinterFilter();
+        this._runQueueBtn(b, async () => {
+          if (act === "up" || act === "dn") {
+            const visQueued = visibleItems.filter((x) => x.status !== "done");
+            const vIdx = visQueued.findIndex((x) => String(x.id) === String(id));
+            const movePayload = { id, dir: act === "up" ? -1 : 1, printer_id: movePrinter };
+            if (act === "up" && vIdx > 0) movePayload.before_id = String(visQueued[vIdx - 1].id);
+            else if (act === "dn" && vIdx >= 0 && vIdx < visQueued.length - 1) movePayload.after_id = String(visQueued[vIdx + 1].id);
+            await callQueueAction(this._hass, "move", movePayload);
+          } else if (act === "toggle") {
+            await callQueueAction(this._hass, "status", { id, status: b.dataset.cur === "done" ? "queued" : "done" });
+          } else if (act === "del") {
+            const origIdx = (this._items || []).findIndex((x) => String(x.id) === String(id));
+            const removed = origIdx >= 0 ? this._items[origIdx] : null;
+            await callQueueAction(this._hass, "delete", { id });
+            if (removed) {
+              showToast(`Removed "${removed.name}" from queue`, {
+                type: "warn",
+                onUndo: async () => {
+                  try {
+                    await callQueueAction(this._hass, "restore", this._buildRestorePayload(removed, origIdx));
+                    this._refresh(true);
+                    showToast(`Restored "${removed.name}"`, { type: "success" });
+                  } catch (err) {
+                    showToast(`Restore failed: ${err?.message || err}`, { type: "error" });
+                  }
+                },
+              });
+            }
           }
-        }
-        this._refresh(true);
+          this._refresh(true);
+        }, "Queue action failed");
       });
     });
   }

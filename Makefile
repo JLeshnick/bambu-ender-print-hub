@@ -64,9 +64,12 @@ test-js:
 		node tests/js/printer-filter.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/printer-filter.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/ender-assets.js").resolve().as_uri())')"; \
 		node tests/js/deploy-ui.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/deploy-ui.js").resolve().as_uri())')"; \
 		node tests/js/print-modal-telemetry.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/modal/print-modal-telemetry.js").resolve().as_uri())')"; \
+		node tests/js/print-modal-events.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/modal/print-modal-events.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/modal/print-modal-telemetry.js").resolve().as_uri())')"; \
 		node tests/js/api-cache.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/api.js").resolve().as_uri())')"; \
 		node tests/js/phase6-shelf.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/spool-shelf-shared.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("dev/fixtures.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/api.js").resolve().as_uri())')"; \
 		node tests/js/x2d-state.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/x2d-state.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/ender-state.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/util.js").resolve().as_uri())')"; \
+		node tests/js/phase8-edits.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/util.js").resolve().as_uri())')"; \
+		node tests/js/phase8-viewer.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/gcode-parse.js").resolve().as_uri())')"; \
 	else \
 		echo "==> Skipping JS unit tests (node not installed on host)"; \
 	fi
@@ -77,3 +80,4 @@ dev:
 
 test-ui:
 	@node tests/playwright_ui.mjs
+	@node tests/playwright_modals.mjs

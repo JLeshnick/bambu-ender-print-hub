@@ -1,4 +1,5 @@
 import { installDataTips } from "../core/tip.js";
+import { mountModalShell } from "../core/modal-shell.js";
 import { closePrintModal, openPrintModal, setActiveModal, syncModalThemeColor } from "./print-modal.js";
 import {
   escHtml,
@@ -79,7 +80,7 @@ export function openVaultBrowserModal(hass, prefix, prints) {
         const firstLinked = list.find((p) => String(p.id) === String(linkedPids[0]));
         return `
           <div class="v-row">
-            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 260px;">
               ${firstLinked?.cover_url ? `<img class="v-thumb" src="${escHtml(firstLinked.cover_url)}">` : `<div class="v-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--bh-accent-fg);font-size:var(--bh-fs-xs);font-weight:700;">3MF</div>`}
               <div style="min-width:0;flex:1;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -143,7 +144,14 @@ export function openVaultBrowserModal(hass, prefix, prints) {
           const m = filtM[parseInt(b.dataset.mdl, 10)];
           if (!m) return;
           b.textContent = "Downloading…";
-          try { await downloadProjectFile(hass, m); } catch (_) {}
+          try {
+            await downloadProjectFile(hass, m);
+          } catch (err) {
+            statusMsg = `Download error: ${err?.message || err}`;
+            statusErr = true;
+            renderList();
+            return;
+          }
           b.textContent = "↓ Download";
         });
       });
@@ -188,7 +196,7 @@ export function openVaultBrowserModal(hass, prefix, prints) {
       const badgeLbl = f.editable ? (f.link_type === "auto" ? "AUTO-LINKED MASTER" : "LINKED MASTER") : (isArch ? "AUTO .GCODE.3MF" : "MASTER SLICED");
       return `
         <div class="v-row">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 260px;">
             ${p.cover_url ? `<img class="v-thumb" src="${escHtml(p.cover_url)}">` : `<div class="v-thumb" style="display:flex;align-items:center;justify-content:center;color:#64748B;font-size:var(--bh-fs-xs);font-weight:700;">3MF</div>`}
             <div style="min-width:0;flex:1;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -221,24 +229,40 @@ export function openVaultBrowserModal(hass, prefix, prints) {
         if (item) openPrintModal(hass, prefix, item.p, "projects");
       });
     });
-    bodyEl.querySelectorAll("[data-vdl]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const item = filt[parseInt(b.dataset.vdl, 10)];
-        if (!item) return;
-        b.textContent = "Downloading…";
-        try { await downloadProjectFile(hass, item.f); } catch (_) {}
-        b.textContent = "↓ Download";
+      bodyEl.querySelectorAll("[data-vdl]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          const item = filt[parseInt(b.dataset.vdl, 10)];
+          if (!item) return;
+          b.textContent = "Downloading…";
+          try {
+            await downloadProjectFile(hass, item.f);
+          } catch (err) {
+            statusMsg = `Download error: ${err?.message || err}`;
+            statusErr = true;
+            renderList();
+            return;
+          }
+          b.textContent = "↓ Download";
+        });
       });
-    });
   };
 
   sr.innerHTML = `
     <style>
       .backdrop {
+        --bh-fs-xs: 11px;
+        --bh-fs-sm: 12px;
+        --bh-fs-md: 14px;
+        --bh-fs-lg: 16px;
+        --bh-fs-xl: 20px;
+        --bh-accent-fg: #36E875;
+        --bh-info-fg: #93C5FD;
+        --bh-warn-fg: #FBBF24;
+        --bh-err-fg: #F87171;
         position: fixed; inset: 0; z-index: 9999; background: rgba(8,10,13,0.82); backdrop-filter: blur(4px);
         display: flex; align-items: center; justify-content: center; padding: 18px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        font-variant-numeric: tabular-nums; color: var(--primary-text-color, #EEF2F6);
+        font-variant-numeric: tabular-nums; font-size: var(--bh-fs-sm); color: var(--primary-text-color, #EEF2F6);
       }
       .modal {
         width: min(1320px, 96vw); height: min(840px, 92vh); display: flex; flex-direction: column;
@@ -414,14 +438,17 @@ export function openVaultBrowserModal(hass, prefix, prints) {
       renderList();
     });
   });
-  const onKey = (ev) => { if (ev.key === "Escape") closePrintModal(); };
-  window.addEventListener("keydown", onKey);
-  host._onModalCleanup = () => window.removeEventListener("keydown", onKey);
-  sr.getElementById("btn-x")?.addEventListener("click", closePrintModal);
-  sr.getElementById("bd")?.addEventListener("click", (ev) => { if (ev.target.id === "bd") closePrintModal(); });
-
   renderList();
   document.body.appendChild(host);
+  const shell = mountModalShell({
+    key: "vault",
+    hostEl: host,
+    backdropEl: sr.getElementById("bd"),
+    focusEl: sr.getElementById("btn-x"),
+    onRequestClose: () => closePrintModal(),
+  });
+  host._onModalCleanup = () => shell.unmount();
+  sr.getElementById("btn-x")?.addEventListener("click", closePrintModal);
   setActiveModal(host);
 }
 

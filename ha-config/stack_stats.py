@@ -232,7 +232,7 @@ def summarize_by_printer(rows: list) -> dict:
             "success_count": b["ok"],
             "failed_count": b["fail"],
             "cancelled_count": b["canc"],
-            "success_rate": round(100.0 * b["ok"] / denom, 1) if denom else 100.0,
+            "success_rate": round(100.0 * b["ok"] / denom, 1) if denom else None,
             "total_grams": round(b["grams"], 1),
             "total_cost": round(b["cost"], 2),
             "total_hours": round(b["mins"] / 60.0, 1),
@@ -325,6 +325,12 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
         if _has_ps_table
         else " slicer_settings"
     )
+    _ha_log_sel = (
+        ", CASE WHEN ha_event_log IS NOT NULL AND ha_event_log != '' THEN 1 ELSE 0 END AS has_ha_log"
+        if "ha_event_log" in _pcols
+        else ""
+    )
+    _snap_sel = ", snapshot_file" if "snapshot_file" in _pcols else ""
     raw_rows = conn.execute(
         "SELECT id, print_name, status, started_at, finished_at, duration, filament,"
         " filament_id," + _sp_sel + " filament_weight_g, filament_cost, bed_type, left_nozzle,"
@@ -333,6 +339,8 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
         (", left_flow_rate, right_flow_rate, pa_calibrated_at" if "left_flow_rate" in _pcols else "") +
         (", flow_cal_mode" if "flow_cal_mode" in _pcols else "") +
         (", printer_id" if "printer_id" in _pcols else "") +
+        _snap_sel +
+        _ha_log_sel +
         " FROM prints ORDER BY id ASC"
     ).fetchall()
     ps_by_print = {}
@@ -393,6 +401,29 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
             pause_rows_all.append(ent)
             if pr["print_id"] is not None:
                 pauses_by_print.setdefault(int(pr["print_id"]), []).append(ent)
+    # v10: structured print events (AMS auto-refills, HMS errors)
+    events_by_print = {}
+    if "print_events" in _tables:
+        for er in conn.execute(
+            "SELECT id, print_id, event_type, event_at, progress_pct, layer,"
+            " from_slot, to_slot, from_spool_id, to_spool_id, hms_code, summary"
+            " FROM print_events ORDER BY event_at ASC, id ASC"
+        ).fetchall():
+            e_ent = {
+                "id": er["id"],
+                "type": er["event_type"] or "",
+                "at": er["event_at"] or "",
+                "pct": er["progress_pct"],
+                "layer": er["layer"],
+                "from_slot": er["from_slot"] or "",
+                "to_slot": er["to_slot"] or "",
+                "from_spool_id": er["from_spool_id"],
+                "to_spool_id": er["to_spool_id"],
+                "hms": er["hms_code"] or "",
+                "summary": er["summary"] or "",
+            }
+            if er["print_id"] is not None:
+                events_by_print.setdefault(int(er["print_id"]), []).append(e_ent)
     conn.close()
     rows = []
     for rr in raw_rows:
@@ -424,12 +455,26 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
             "Tags": rr["tags"],
             "Notes": rr["notes"],
             "Has Slicer": bool(rr["has_slicer"]) if "has_slicer" in rk else bool(str(rr["slicer_settings"] or "").strip()),
+            "Has HA Log": bool(rr["has_ha_log"]) if "has_ha_log" in rk else False,
+            "Snapshot File": str(rr["snapshot_file"] or "").strip() if "snapshot_file" in rk else "",
             "Slicer Settings": rr["slicer_settings"] if "slicer_settings" in rk else "",
             "Spool Rows": ps_by_print.get(int(rr["id"]), []),
             "Pauses": pauses_by_print.get(int(rr["id"]), []),
+            "Events": events_by_print.get(int(rr["id"]), []),
         })
     tl_dir = _timelapse_dir()
     snap_idx = _index_snapshots(tz)
+    snap_dir = _snap_dir()
+    # C-6: track explicitly recorded snapshot_file names so empty retries never steal a neighbor's photo.
+    claimed_snaps = {
+        pathlib.Path(str(r.get("Snapshot File") or "")).name
+        for r in rows
+        if str(r.get("Snapshot File") or "").strip()
+    }
+    first_snap_id = min(
+        (int(r["Id"]) for r in rows if str(r.get("Snapshot File") or "").strip()),
+        default=None,
+    )
     tl_idx = _index_timelapses(tl_dir)
     used_tls = set()
     proj_map = {}
@@ -447,7 +492,7 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
     fail = sum(1 for r in rows if r.get("Status") == "Failed")
     canc = sum(1 for r in rows if r.get("Status") == "Cancelled")
     denom = succ + fail
-    rate = round((succ / denom) * 100, 1) if denom else (100.0 if succ else 0.0)
+    rate = round((succ / denom) * 100, 1) if denom else None
     total_g = round(sum(float(r.get("Filament Weight (g)") or 0) for r in rows), 1)
     total_cost = round(sum(float(r.get("Filament Cost ($)") or 0) for r in rows), 2)
     avg_cost = round(total_cost / total, 2) if total else 0.0
@@ -486,6 +531,10 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
             for ch in fil_colors.get(fid, []):
                 if ch not in p_colors:
                     p_colors.append(ch)
+        for sr in (r.get("Spool Rows") or []):
+            for ch in _clean_hex_list(sr.get("color")):
+                if ch not in p_colors:
+                    p_colors.append(ch)
         primary_color = p_colors[0] if p_colors else ("#00AE42" if r.get("Status") == "Success" else "#E05252")
 
         # Match cover image (cached locally), result snapshot, and timelapse mp4
@@ -495,12 +544,21 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
 
         snapshot_url = ""
         timelapse_file = ""
+        if _normalize_printer_id(r.get("Printer ID")) == "x2d":
+            rec_snap = str(r.get("Snapshot File") or "").strip()
+            if rec_snap:
+                rec_name = pathlib.Path(rec_snap).name
+                if rec_name and (snap_dir / rec_name).is_file():
+                    snapshot_url = f"/local/snapshots/{rec_name}"
+            elif dt_end and (first_snap_id is None or int(rid) < first_snap_id):
+                end_s = dt_end.timestamp()
+                avail_snaps = [x for x in snap_idx if pathlib.Path(x[1]).name not in claimed_snaps]
+                if avail_snaps:
+                    best_s = min(avail_snaps, key=lambda x: abs(x[0] - end_s))
+                    if abs(best_s[0] - end_s) <= 300:
+                        snapshot_url = best_s[1]
         if dt_end and _normalize_printer_id(r.get("Printer ID")) == "x2d":
             end_s = dt_end.timestamp()
-            if snap_idx:
-                best_s = min(snap_idx, key=lambda x: abs(x[0] - end_s))
-                if abs(best_s[0] - end_s) <= 300:
-                    snapshot_url = best_s[1]
             if tl_idx:
                 start_s = dt_start.timestamp() if dt_start else (end_s - 3600)
                 fn_cands = [
@@ -574,8 +632,10 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
                 "bed": str(r.get("Bed Type") or ""),
                 "notes": str(r.get("Notes") or ""),
                 "has_slicer": bool(r.get("Has Slicer")),
+                "has_ha_log": bool(r.get("Has HA Log")),
                 "spools": r.get("Spool Rows") or [],
                 "pauses": r.get("Pauses") or [],
+                "events": r.get("Events") or [],
                 "cover_url": cover_url,
                 "snapshot_url": snapshot_url,
                 "timelapse_file": timelapse_file,
@@ -662,7 +722,6 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
             dkey = dt_loc.date()
             b = by_day.setdefault(dkey, {"grams": 0.0, "hours": 0.0, "cost": 0.0, "ok": 0, "fail": 0, "canc": 0})
             b["grams"] += w
-            b["hours"] += h
             b["cost"] += c
             if st_val == "Success":
                 b["ok"] += 1
@@ -670,6 +729,21 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
                 b["canc"] += 1
             else:
                 b["fail"] += 1
+            dt_end_loc = to_local_dt(r.get("Finished At"), tz)
+            if dt_end_loc and dt_end_loc > dt_loc:
+                cur_dt = dt_loc
+                guard = 0
+                while cur_dt < dt_end_loc and guard < 400:
+                    guard += 1
+                    next_day = cur_dt.date() + datetime.timedelta(days=1)
+                    next_mid = datetime.datetime(next_day.year, next_day.month, next_day.day, 0, 0, tzinfo=tz)
+                    seg_end = min(dt_end_loc, next_mid)
+                    seg_hrs = max(0.0, (seg_end - cur_dt).total_seconds() / 3600.0)
+                    hb = by_day.setdefault(cur_dt.date(), {"grams": 0.0, "hours": 0.0, "cost": 0.0, "ok": 0, "fail": 0, "canc": 0})
+                    hb["hours"] += seg_hrs
+                    cur_dt = seg_end
+            else:
+                b["hours"] += h
 
         spool_rows = r.get("Spool Rows") or []
         if spool_rows:
@@ -783,7 +857,7 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
                 "cum_grams": round(cum_g, 1),
                 "cum_hours": round(cum_h, 1),
                 "cum_cost": round(cum_c, 2),
-                "cum_rate": round(100.0 * cum_ok / cum_tot, 1) if cum_tot else 100.0,
+                "cum_rate": round(100.0 * cum_ok / cum_tot, 1) if cum_tot else None,
             })
             d_cur += datetime.timedelta(days=1)
 
@@ -800,7 +874,7 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
             "prints": v["prints"],
             "grams": round(v["grams"], 1),
             "cost": round(v["cost"], 2),
-            "success_rate": round(100.0 * v["ok"] / (v["ok"] + v["fail"]), 1) if (v["ok"] + v["fail"]) else 100.0,
+            "success_rate": round(100.0 * v["ok"] / (v["ok"] + v["fail"]), 1) if (v["ok"] + v["fail"]) else None,
         }
         for v in sorted(fil_map.values(), key=lambda x: (-x["grams"], -x["prints"]))
     ]
@@ -809,7 +883,7 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
         {
             "tag": v["tag"],
             "prints": v["prints"],
-            "success_rate": round(100.0 * v["ok"] / (v["ok"] + v["fail"]), 1) if (v["ok"] + v["fail"]) else 100.0,
+            "success_rate": round(100.0 * v["ok"] / (v["ok"] + v["fail"]), 1) if (v["ok"] + v["fail"]) else None,
             "grams": round(v["grams"], 1),
             "cost": round(v["cost"], 2),
             "hours": round(v["mins"] / 60.0, 1),
@@ -922,6 +996,20 @@ def _fit_spools(items):
     return out
 
 
+def _is_spool_loaded(loc, act_tray):
+    """Return True only when a spool is actively loaded in a printer slot/holder."""
+    if str(act_tray or "").strip():
+        return True
+    s = str(loc or "").strip().lower()
+    if not s or s == "unassigned":
+        return False
+    if re.search(r"\btray\s*[1-4]\b", s) or re.search(r"\bexternal\s*2?\b", s):
+        return True
+    if re.search(r"\bender\b|\bs1\+|\bs1\s*plus\b|\bs1_plus\b", s):
+        return True
+    return False
+
+
 def fetch_spoolman(env):
     url = env.get("SPOOLMAN_URL", "http://127.0.0.1:7912").rstrip("/")
     req = urllib.request.Request(f"{url}/api/v1/spool?allow_archived=false")
@@ -962,7 +1050,7 @@ def fetch_spoolman(env):
             "pct": pct,
             "location": loc,
             "active_tray": act_tray.lower(),
-            "assigned": loc != "Unassigned" or bool(act_tray),
+            "assigned": _is_spool_loaded(loc, act_tray),
             "k_value_left": _extra_num(fil.get("extra"), "k_value_left"),
             "k_value_right": _extra_num(fil.get("extra"), "k_value_right"),
             "flow_rate_left": _extra_num(fil.get("extra"), "flow_rate_left"),
@@ -1132,21 +1220,84 @@ def fetch_backup(env):
     return data
 
 
-def main():
-    mode = sys.argv[1] if len(sys.argv) > 1 else "prints"
-    env = load_env()
+def _stats_cache_path(mode):
+    safe = re.sub(r"[^a-z0-9_-]", "", str(mode or "prints").lower()) or "prints"
+    return CONFIG_DIR / f".stack_stats_cache_{safe}.json"
+
+
+def _save_stats_cache(mode, payload):
+    path = _stats_cache_path(mode)
+    tmp_name = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        entry = {"ts": int(time.time()), "payload": payload}
+        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, separators=(",", ":")))
+            fh.flush()
+        os.replace(tmp_name, path)
+        tmp_name = None
+    except OSError as exc:
+        if tmp_name:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+        print(f"[stack_stats] failed saving cache {path}: {exc}", file=sys.stderr)
+
+
+def _load_stats_cache(mode):
+    path = _stats_cache_path(mode)
+    if not path.exists():
+        return None, None
+    try:
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(entry, dict) and isinstance(entry.get("payload"), dict):
+            return entry["payload"], entry.get("ts")
+    except (OSError, ValueError) as exc:
+        print(f"[stack_stats] failed reading cache {path}: {exc}", file=sys.stderr)
+    return None, None
+
+
+def run_mode(mode, env=None):
+    """Execute one sensor mode, returning cached last-good payload with stale=True on error (STAT-9)."""
+    if env is None:
+        env = load_env()
+    if mode == "harvest":
+        try:
+            return {"harvested": harvest_new_timelapses(), "tl_dir": str(_timelapse_dir())}
+        except Exception as exc:
+            return {"error": str(exc), "stale": True}
     try:
         if mode == "prints":
             out = fetch_prints(env)
-        elif mode == "harvest":
-            out = {"harvested": harvest_new_timelapses(), "tl_dir": str(_timelapse_dir())}
         elif mode == "spoolman":
             out = fetch_spoolman(env)
         else:
             out = fetch_backup(env)
+        if isinstance(out, dict) and out.get("error"):
+            raise RuntimeError(str(out["error"]))
+        out["stale"] = False
+        out["error"] = ""
+        _save_stats_cache(mode, out)
+        return out
     except Exception as exc:
-        out = {"error": str(exc)}
-    print(json.dumps(out))
+        err_msg = str(exc)
+        cached, cache_ts = _load_stats_cache(mode)
+        if cached is not None:
+            stale_out = dict(cached)
+            stale_out["stale"] = True
+            stale_out["error"] = err_msg
+            stale_out["stale_since"] = cache_ts
+            return stale_out
+        return {"error": err_msg, "stale": True}
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "prints"
+    env = load_env()
+    print(json.dumps(run_mode(mode, env)))
 
 
 if __name__ == "__main__":

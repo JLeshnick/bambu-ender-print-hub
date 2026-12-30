@@ -1010,7 +1010,7 @@ def _resolve_viewer_sources(pid: str, task_hint: str = "", gcode_hint: str = "")
     """Locate Master editable .3mf and/or sliced .gcode.3mf for client-side GPU viewer."""
     master_path = None
     archive_path = None
-    if pid == "live":
+    if str(pid or "").lower() == "live":
         cand = _find_live_cache_3mf(task_hint, gcode_hint)
         if cand and cand.is_file():
             archive_path = cand
@@ -1075,12 +1075,17 @@ def _find_live_cache_3mf(task: str = "", gcode: str = ""):
     nt = _norm(task)
     if ng:
         for f in sorted(cands, key=lambda x: x.stat().st_mtime, reverse=True):
-            if ng in _norm(f.name):
+            fn = _norm(f.name)
+            if ng in fn or (fn and fn in ng):
                 return f
     if nt:
         for f in sorted(cands, key=lambda x: x.stat().st_mtime, reverse=True):
-            if nt in _norm(f.name):
+            fn = _norm(f.name)
+            if nt in fn or (fn and fn in nt):
                 return f
+    # VAULT-20: never serve a stale previous print's cached model when caller named a specific job
+    if ng or nt:
+        return None
     return max(cands, key=lambda x: x.stat().st_mtime)
 
 
@@ -1153,19 +1158,48 @@ def get_print_details(print_id: int) -> dict | None:
     conn = sqlite3.connect(f"file:{PRINTS_DB_PATH}?mode=ro", uri=True, timeout=10)
     conn.row_factory = sqlite3.Row
     try:
+        pcols = {r[1] for r in conn.execute("PRAGMA table_info(prints)").fetchall()}
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        ha_col = ", ha_event_log" if "ha_event_log" in pcols else ""
         row = conn.execute(
-            "SELECT id, slicer_settings, raw_telemetry FROM prints WHERE id = ?",
+            f"SELECT id, slicer_settings, raw_telemetry{ha_col} FROM prints WHERE id = ?",
             (int(print_id),),
         ).fetchone()
+        if row is None:
+            return None
+        events: list[dict] = []
+        if "print_events" in tables:
+            for er in conn.execute(
+                "SELECT id, event_type, event_at, progress_pct, layer, from_slot, to_slot,"
+                " from_spool_id, to_spool_id, hms_code, summary, details_json"
+                " FROM print_events WHERE print_id = ? ORDER BY event_at ASC, id ASC",
+                (int(print_id),),
+            ).fetchall():
+                events.append(
+                    {
+                        "id": er["id"],
+                        "type": er["event_type"] or "",
+                        "at": er["event_at"] or "",
+                        "pct": er["progress_pct"],
+                        "layer": er["layer"],
+                        "from_slot": er["from_slot"] or "",
+                        "to_slot": er["to_slot"] or "",
+                        "from_spool_id": er["from_spool_id"],
+                        "to_spool_id": er["to_spool_id"],
+                        "hms": er["hms_code"] or "",
+                        "summary": er["summary"] or "",
+                        "details": er["details_json"] or "",
+                    }
+                )
+        return {
+            "id": row["id"],
+            "slicer_settings": row["slicer_settings"] or "",
+            "raw_telemetry": row["raw_telemetry"] or "",
+            "ha_event_log": (row["ha_event_log"] or "") if "ha_event_log" in pcols else "",
+            "events": events,
+        }
     finally:
         conn.close()
-    if row is None:
-        return None
-    return {
-        "id": row["id"],
-        "slicer_settings": row["slicer_settings"] or "",
-        "raw_telemetry": row["raw_telemetry"] or "",
-    }
 
 
 _QUEUE_THREAD_LOCK = threading.RLock()

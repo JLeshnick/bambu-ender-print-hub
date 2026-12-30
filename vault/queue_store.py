@@ -1,9 +1,12 @@
 """Atomic Print Queue persistence and mutation helpers for Project Vault."""
 import json
 import pathlib
+import re
 import sys
 import time
 import uuid
+
+_SAFE_QUEUE_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,32}$")
 
 
 def normalize_queue_priority(val) -> str:
@@ -77,7 +80,7 @@ def mutate_queue_data(www_dir: pathlib.Path, lock_ctx, atomic_write, action: str
             source_print_id = None if raw_src_pid in (None, "") else raw_src_pid
             req_id = str(payload.get("id") or "").strip()
             existing_ids = {str(x.get("id") or "") for x in items}
-            item_id = req_id if (req_id and req_id not in existing_ids and len(req_id) <= 32) else uuid.uuid4().hex[:8]
+            item_id = req_id if (_SAFE_QUEUE_ID_RE.match(req_id) and req_id not in existing_ids) else uuid.uuid4().hex[:8]
             st_raw = str(payload.get("status") or "queued").strip().lower()
             status_val = "done" if st_raw == "done" else "queued"
             try:
@@ -106,20 +109,30 @@ def mutate_queue_data(www_dir: pathlib.Path, lock_ctx, atomic_write, action: str
                 "source_print_id": source_print_id,
                 "created_ms": created_ms,
             }
-            if item["status"] == "done":
-                items.append(item)
-            elif item["priority"] == "High":
-                idx = 0
-                while idx < len(items) and items[idx].get("status") == "queued" and items[idx].get("priority") == "High":
-                    idx += 1
-                items.insert(idx, item)
-            else:
-                idx = len(items)
-                for i, it in enumerate(items):
-                    if it.get("status") == "done":
-                        idx = i
-                        break
-                items.insert(idx, item)
+            raw_idx = payload.get("index") if act == "restore" else None
+            inserted = False
+            if raw_idx is not None:
+                try:
+                    req_idx = max(0, min(len(items), int(raw_idx)))
+                    items.insert(req_idx, item)
+                    inserted = True
+                except (TypeError, ValueError):
+                    inserted = False
+            if not inserted:
+                if item["status"] == "done":
+                    items.append(item)
+                elif item["priority"] == "High":
+                    idx = 0
+                    while idx < len(items) and items[idx].get("status") == "queued" and items[idx].get("priority") == "High":
+                        idx += 1
+                    items.insert(idx, item)
+                else:
+                    idx = len(items)
+                    for i, it in enumerate(items):
+                        if it.get("status") == "done":
+                            idx = i
+                            break
+                    items.insert(idx, item)
             data["updated_ms"] = int(time.time() * 1000)
             atomic_write(q_path, json.dumps(data, indent=2))
             return 200, {"ok": True, "item": item, "queue": data}
@@ -152,24 +165,37 @@ def mutate_queue_data(www_dir: pathlib.Path, lock_ctx, atomic_write, action: str
 
         if act == "move":
             tid = str(payload.get("id") or "")
-            try:
-                direction = -1 if int(payload.get("dir") or -1) < 0 else 1
-            except (TypeError, ValueError):
-                direction = -1
-            raw_pf = str(payload.get("printer_id") or "").strip().lower()
-            pf = normalize_queue_printer_id(raw_pf) if raw_pf and raw_pf != "all" else "all"
-            for i, it in enumerate(items):
-                if str(it.get("id")) == tid:
-                    if it.get("status") == "done":
-                        break
-                    j = i + direction
-                    while 0 <= j < len(items):
-                        cand = items[j]
-                        if cand.get("status") != "done" and (pf == "all" or normalize_queue_printer_id(cand.get("printer_id")) == pf):
-                            items[i], items[j] = items[j], items[i]
+            before_id = str(payload.get("before_id") or "").strip()
+            after_id = str(payload.get("after_id") or "").strip()
+            if before_id or after_id:
+                anchor_id = before_id or after_id
+                src_idx = next((k for k, x in enumerate(items) if str(x.get("id")) == tid), None)
+                anc_idx = next((k for k, x in enumerate(items) if str(x.get("id")) == anchor_id), None)
+                if src_idx is not None and anc_idx is not None and src_idx != anc_idx:
+                    moving = items.pop(src_idx)
+                    if src_idx < anc_idx:
+                        anc_idx -= 1
+                    dest_idx = anc_idx if before_id else anc_idx + 1
+                    items.insert(dest_idx, moving)
+            else:
+                try:
+                    direction = -1 if int(payload.get("dir") or -1) < 0 else 1
+                except (TypeError, ValueError):
+                    direction = -1
+                raw_pf = str(payload.get("printer_id") or "").strip().lower()
+                pf = normalize_queue_printer_id(raw_pf) if raw_pf and raw_pf != "all" else "all"
+                for i, it in enumerate(items):
+                    if str(it.get("id")) == tid:
+                        if it.get("status") == "done":
                             break
-                        j += direction
-                    break
+                        j = i + direction
+                        while 0 <= j < len(items):
+                            cand = items[j]
+                            if cand.get("status") != "done" and (pf == "all" or normalize_queue_printer_id(cand.get("printer_id")) == pf):
+                                items[i], items[j] = items[j], items[i]
+                                break
+                            j += direction
+                        break
             data["updated_ms"] = int(time.time() * 1000)
             atomic_write(q_path, json.dumps(data, indent=2))
             return 200, {"ok": True, "queue": data}

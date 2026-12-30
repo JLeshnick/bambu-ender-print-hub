@@ -662,8 +662,10 @@ class TestStackStatsAndCleanup(unittest.TestCase):
         self.assertIn("JSON body too large (max {max_bytes // 1024} KB)", vs)
 
         vb = (ROOT / "ha-config/www/bambu-hub/modal/vault-browser.js").read_text(encoding="utf-8")
+        ms = (ROOT / "ha-config/www/bambu-hub/core/modal-shell.js").read_text(encoding="utf-8")
         self.assertNotIn("list.slice(0, 60)", vb)
-        self.assertIn('ev.key === "Escape"', vb)
+        self.assertIn("mountModalShell(", vb)
+        self.assertIn('ev.key === "Escape"', ms)
 
         nd = (ROOT / "ha-config/notify_discord.py").read_text(encoding="utf-8")
         self.assertIn("/3d-printing/history", nd)

@@ -5,16 +5,10 @@ import * as THREE from "/local/vendor/three/three.module.min.js";
 import { OrbitControls } from "/local/vendor/three/OrbitControls.js";
 import { unzipSync } from "/local/vendor/three/fflate.module.js";
 
-const FEATURE_COLORS = {
-  outer:   [1.00, 0.55, 0.10], // #FF8C1A Outer wall (OrcaSlicer orange)
-  inner:   [0.96, 0.77, 0.19], // #F5C430 Inner wall (amber)
-  infill:  [0.88, 0.32, 0.32], // #E05252 Sparse/internal infill
-  surface: [0.22, 0.74, 0.97], // #38BDF8 Top/bottom surface
-  support: [0.00, 0.68, 0.26], // #00AE42 Support (Bambu green)
-  bridge:  [0.38, 0.65, 0.98], // #60A5FA Bridge / overhang
-  skirt:   [0.65, 0.55, 0.98], // #A78BFA Skirt / brim / prime tower
-  other:   [0.58, 0.64, 0.72], // #94A3B8 Other extrusion
-};
+const _gcodeParseUrl = import.meta.url.includes("/bambu-hub-dev/")
+  ? new URL("./core/gcode-parse.js", import.meta.url).href
+  : new URL("./bambu-hub/core/gcode-parse.js", import.meta.url).href;
+const { FEATURE_COLORS, parseGcodeSegments, simplifyGcodeSegments } = await import(_gcodeParseUrl);
 
 const EXTRUDER_COLORS = [
   [0.00, 0.68, 0.26], // T0 Left: Bambu Green
@@ -26,18 +20,6 @@ const EXTRUDER_COLORS = [
 function hexToRgb01(hex) {
   const c = new THREE.Color(hex || "#00AE42");
   return [c.r, c.g, c.b];
-}
-
-function classifyFeature(raw) {
-  const s = (raw || "").toLowerCase();
-  if (s.includes("outer wall")) return "outer";
-  if (s.includes("inner wall") || s.includes("overhang wall")) return "inner";
-  if (s.includes("top") || s.includes("bottom") || s.includes("ironing")) return "surface";
-  if (s.includes("support")) return "support";
-  if (s.includes("bridge")) return "bridge";
-  if (s.includes("infill")) return "infill";
-  if (s.includes("skirt") || s.includes("brim") || s.includes("prime")) return "skirt";
-  return "other";
 }
 
 /* Decode Bambu Studio / PrusaSlicer triangle paint_color bitstring -> 0-based extruder index */
@@ -449,216 +431,170 @@ function parseBambu3MF(arrayBuf, filHexList = [], colorMode = "printed") {
   };
 }
 
-/* Parse Bambu G-code into shaded 3D volumetric extrusion tubes (OrcaSlicer look) or crisp lines for huge prints */
-function parseGcodeToGeometry(text, filamentRgbList) {
-  const lines = text.split(/\r?\n/);
-  const segs = []; // { x1, y1, z1, x2, y2, z2, feat, tool }
-  const layerSegEnds = [];
-  const layerZ = [];
+function liftDarkRgbForDarkTheme(rgb) {
+  const r = rgb[0], g = rgb[1], b = rgb[2];
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const floor = 0.048;
+  if (lum >= floor) return rgb;
+  // Blend gently toward cool satin charcoal so black prints show crisp shading & ridges in dark mode
+  const t = (floor - lum) / Math.max(floor, 1e-4);
+  return [
+    Math.min(1, r + (0.060 - r) * t * 0.9),
+    Math.min(1, g + (0.066 - g) * t * 0.9),
+    Math.min(1, b + (0.080 - b) * t * 0.9),
+  ];
+}
 
-  let x = 0, y = 0, z = 0, e = 0;
-  let absE = true;
-  let feat = "other";
-  let tool = 0;
-  let gcodePaletteHex = [];
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  let curLayerHasSegs = false;
+/* Parse Bambu G-code into shaded 3D volumetric extrusion beads (indexed prism + flatShading + single color buffer) */
+const MAX_VOLUMETRIC_SEGS = 450000;
 
-  const markLayer = (zVal) => {
-    if (curLayerHasSegs) {
-      layerSegEnds.push(segs.length);
-      layerZ.push(zVal);
-      curLayerHasSegs = false;
-    }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const ln = lines[i].trim();
-    if (!ln) continue;
-    if (ln[0] === ";") {
-      if (ln.startsWith("; CHANGE_LAYER") || ln.startsWith(";LAYER_CHANGE")) markLayer(z);
-      else if (ln.startsWith("; TYPE:")) feat = classifyFeature(ln.slice(7));
-      else if (ln.startsWith(";TYPE:")) feat = classifyFeature(ln.slice(6));
-      else if (ln.startsWith("; filament_colour =") || ln.startsWith(";filament_colour =")) {
-        const rawCols = ln.split("=")[1] || "";
-        const parsed = rawCols.split(/[;,]/).map((s) => s.trim()).filter((s) => /^#[0-9a-fA-F]{6}$/.test(s));
-        if (parsed.length) gcodePaletteHex = parsed;
-      }
-      continue;
-    }
-    const semi = ln.indexOf(";");
-    const cmdLine = semi >= 0 ? ln.slice(0, semi).trim() : ln;
-    if (!cmdLine) continue;
-
-    if (cmdLine === "M82") { absE = true; continue; }
-    if (cmdLine === "M83") { absE = false; continue; }
-    if (cmdLine.startsWith("M620 ")) {
-      // Bambu AMS / multi-filament slot change: e.g. M620 S0A, M620 S1A (ignore S255 unload / S65535)
-      const mS = cmdLine.match(/\bS(\d+)/);
-      if (mS) {
-        const si = parseInt(mS[1], 10);
-        if (Number.isFinite(si) && si >= 0 && si < 16) tool = si;
-      }
-      continue;
-    }
-    if (cmdLine[0] === "T" && cmdLine.length <= 4) {
-      const ti = parseInt(cmdLine.slice(1), 10);
-      if (Number.isFinite(ti) && ti >= 0 && ti < 16) tool = ti;
-      continue;
-    }
-    if (cmdLine.startsWith("G92")) {
-      const mE = cmdLine.match(/E(-?\d*\.?\d+)/);
-      if (mE) e = parseFloat(mE[1]);
-      continue;
-    }
-    if (!(cmdLine.startsWith("G0 ") || cmdLine.startsWith("G1 "))) continue;
-
-    const isG1 = cmdLine[1] === "1";
-    let nx = x, ny = y, nz = z, ne = e;
-    let hasXY = false, hasE = false;
-
-    const toks = cmdLine.split(/\s+/);
-    for (let k = 1; k < toks.length; k++) {
-      const t = toks[k];
-      if (!t || t.length < 2) continue;
-      const c = t[0];
-      const v = parseFloat(t.slice(1));
-      if (!Number.isFinite(v)) continue;
-      if (c === "X") { nx = v; hasXY = true; }
-      else if (c === "Y") { ny = v; hasXY = true; }
-      else if (c === "Z") { nz = v; }
-      else if (c === "E") { ne = absE ? v : e + v; hasE = true; }
-    }
-
-    if (isG1 && hasXY && hasE && (ne > e + 1e-5)) {
-      const dx = nx - x, dy = ny - y;
-      if (dx * dx + dy * dy > 1e-6) {
-        segs.push([x, y, z, nx, ny, nz, feat, tool]);
-        if (nx < minX) minX = nx; if (nx > maxX) maxX = nx;
-        if (ny < minY) minY = ny; if (ny > maxY) maxY = ny;
-        if (nz < minZ) minZ = nz; if (nz > maxZ) maxZ = nz;
-        curLayerHasSegs = true;
-      }
-    }
-    x = nx; y = ny; z = nz; e = ne;
+function _resolveNozzleIdx(tIdx, nozMap) {
+  if (Array.isArray(nozMap) && tIdx >= 0 && tIdx < nozMap.length) {
+    const n = Number(nozMap[tIdx]);
+    if (Number.isFinite(n) && n >= 0) return n;
   }
-  markLayer(z);
+  return tIdx >= 0 && tIdx <= 1 ? tIdx : 0;
+}
 
-  const bounds = {
-    minX: Number.isFinite(minX) ? minX : 0, maxX: Number.isFinite(maxX) ? maxX : 256,
-    minY: Number.isFinite(minY) ? minY : 0, maxY: Number.isFinite(maxY) ? maxY : 256,
-    minZ: Number.isFinite(minZ) ? minZ : 0, maxZ: Number.isFinite(maxZ) ? maxZ : 50,
-  };
+function _fillGcodeColorBuffer(target, segs, filCols, colorMode, vertsPerSeg, nozMap = null) {
+  const nSegs = segs.length;
+  const stride = vertsPerSeg * 3;
+  for (let i = 0; i < nSegs; i++) {
+    const fKey = segs[i][6];
+    const tIdx = segs[i][7];
+    const noz = colorMode === "extruder" ? _resolveNozzleIdx(tIdx, nozMap) : 0;
+    const c = colorMode === "feature"
+      ? (FEATURE_COLORS[fKey] || FEATURE_COLORS.other)
+      : (colorMode === "extruder"
+          ? EXTRUDER_COLORS[noz % EXTRUDER_COLORS.length]
+          : filCols[tIdx % filCols.length]);
+    const r = c[0], g = c[1], b = c[2];
+    const base = i * stride;
+    for (let v = 0; v < stride; v += 3) {
+      target[base + v] = r;
+      target[base + v + 1] = g;
+      target[base + v + 2] = b;
+    }
+  }
+}
 
-  const filCols = (filamentRgbList && filamentRgbList.length && (filamentRgbList.length === 1 || filamentRgbList.length >= gcodePaletteHex.length))
+function parseGcodeToGeometry(text, filamentRgbList, initialColorMode = "filament", liftDark = false) {
+  const rawParsed = parseGcodeSegments(text);
+  const parsed = simplifyGcodeSegments(rawParsed, MAX_VOLUMETRIC_SEGS);
+  const { segs, layerSegEnds, layerZ, gcodePaletteHex, bounds, layerHeight, lineWidth, filamentNozzleMap, originalSegs, simplified, mergeTol } = parsed;
+  const usedNozzlesSet = new Set();
+  for (let i = 0; i < segs.length; i++) {
+    usedNozzlesSet.add(_resolveNozzleIdx(segs[i][7], filamentNozzleMap));
+  }
+  const usedNozzles = Array.from(usedNozzlesSet).sort((a, b) => a - b);
+
+  const baseFilCols = (filamentRgbList && filamentRgbList.length && (filamentRgbList.length === 1 || filamentRgbList.length >= gcodePaletteHex.length))
     ? filamentRgbList
     : (gcodePaletteHex.length ? gcodePaletteHex.map(hexToRgb01) : [[0.0, 0.68, 0.26]]);
+  const filCols = liftDark ? baseFilCols.map(liftDarkRgbForDarkTheme) : baseFilCols;
   const nSegs = segs.length;
 
-  // Build shaded 3D volumetric beads (6 triangles = 18 verts per segment: top + left wall + right wall)
-  // Cap volumetric mode at 160k segments (~2.8M verts) so even giant multi-hour prints stay 60fps on Mac/iPhone!
-  const useVolumetric = nSegs > 0 && nSegs <= 160000;
+  // Indexed 8-vertex bead prism (top + left + right walls) with flatShading and a single active color buffer:
+  // ~264 bytes/seg (4x less RAM than the old 18-vert / 5-buffer path), so even 450k-seg prints stay ~119 MB.
+  const useVolumetric = nSegs > 0 && nSegs <= MAX_VOLUMETRIC_SEGS;
   if (useVolumetric) {
-    const vertsPerSeg = 18;
+    const vertsPerSeg = 8;
+    const idxPerSeg = 18; // 6 triangles * 3 indices
     const pos = new Float32Array(nSegs * vertsPerSeg * 3);
-    const nrm = new Float32Array(nSegs * vertsPerSeg * 3);
-    const colFil = new Float32Array(nSegs * vertsPerSeg * 3);
-    const colFeat = new Float32Array(nSegs * vertsPerSeg * 3);
-    const colExt = new Float32Array(nSegs * vertsPerSeg * 3);
-    const hw = 0.22; // half line width (~0.44mm bead)
-    const hh = 0.20; // layer height (~0.20mm)
-
-    let pOff = 0;
-    const pushTri = (ax, ay, az, bx, by, bz, cx, cy, cz, nxv, nyv, nzv, cf, cfe, cex) => {
-      pos[pOff] = ax; pos[pOff + 1] = ay; pos[pOff + 2] = az;
-      pos[pOff + 3] = bx; pos[pOff + 4] = by; pos[pOff + 5] = bz;
-      pos[pOff + 6] = cx; pos[pOff + 7] = cy; pos[pOff + 8] = cz;
-      for (let m = 0; m < 9; m += 3) {
-        nrm[pOff + m] = nxv; nrm[pOff + m + 1] = nyv; nrm[pOff + m + 2] = nzv;
-        colFil[pOff + m] = cf[0]; colFil[pOff + m + 1] = cf[1]; colFil[pOff + m + 2] = cf[2];
-        colFeat[pOff + m] = cfe[0]; colFeat[pOff + m + 1] = cfe[1]; colFeat[pOff + m + 2] = cfe[2];
-        colExt[pOff + m] = cex[0]; colExt[pOff + m + 1] = cex[1]; colExt[pOff + m + 2] = cex[2];
-      }
-      pOff += 9;
-    };
+    const col = new Float32Array(nSegs * vertsPerSeg * 3);
+    const indices = new Uint32Array(nSegs * idxPerSeg);
+    const baseHw = Math.max(0.21, Math.min(0.30, (lineWidth || 0.44) * 0.50));
+    const hw = simplified ? Math.min(0.28, baseHw + mergeTol * 0.025) : baseHw;
+    const hh = Math.max(0.20, layerHeight || 0.20);
 
     for (let i = 0; i < nSegs; i++) {
-      const [x1, y1, z1, x2, y2, z2, fKey, tIdx] = segs[i];
+      const [x1, y1, z1, x2, y2, z2] = segs[i];
       // Three.js Y-up: (X, Z, -Y)
       const ax = x1, ay = z1, az = -y1;
       const bx = x2, by = z2, bz = -y2;
       const dx = bx - ax, dz = bz - az;
       const len = Math.hypot(dx, dz) || 1;
-      // Perpendicular horizontal vector in XZ plane
       const px = (-dz / len) * hw;
       const pz = (dx / len) * hw;
-      const sx = -dz / len, sz = dx / len;
+      const by1 = Math.max(0, ay - hh);
+      const by2 = Math.max(0, by - hh);
 
-      const cf = filCols[tIdx % filCols.length];
-      const cfe = FEATURE_COLORS[fKey] || FEATURE_COLORS.other;
-      const cex = EXTRUDER_COLORS[tIdx % EXTRUDER_COLORS.length];
+      const vBase = i * vertsPerSeg;
+      const p = vBase * 3;
+      // 0: top-L-start, 1: top-R-start, 2: top-L-end, 3: top-R-end
+      // 4: bot-L-start, 5: bot-R-start, 6: bot-L-end, 7: bot-R-end
+      pos[p]      = ax + px; pos[p + 1]  = ay;  pos[p + 2]  = az + pz;
+      pos[p + 3]  = ax - px; pos[p + 4]  = ay;  pos[p + 5]  = az - pz;
+      pos[p + 6]  = bx + px; pos[p + 7]  = by;  pos[p + 8]  = bz + pz;
+      pos[p + 9]  = bx - px; pos[p + 10] = by;  pos[p + 11] = bz - pz;
+      pos[p + 12] = ax + px; pos[p + 13] = by1; pos[p + 14] = az + pz;
+      pos[p + 15] = ax - px; pos[p + 16] = by1; pos[p + 17] = az - pz;
+      pos[p + 18] = bx + px; pos[p + 19] = by2; pos[p + 20] = bz + pz;
+      pos[p + 21] = bx - px; pos[p + 22] = by2; pos[p + 23] = bz - pz;
 
-      // Top face (normal +Y)
-      const t1x = ax + px, t1z = az + pz, t2x = ax - px, t2z = az - pz;
-      const t3x = bx + px, t3z = bz + pz, t4x = bx - px, t4z = bz - pz;
-      pushTri(t1x, ay, t1z, t2x, ay, t2z, t3x, by, t3z, 0, 1, 0, cf, cfe, cex);
-      pushTri(t2x, ay, t2z, t4x, by, t4z, t3x, by, t3z, 0, 1, 0, cf, cfe, cex);
-
-      // Left side wall (normal +perp)
-      const by1 = Math.max(0, ay - hh), by2 = Math.max(0, by - hh);
-      pushTri(t1x, ay, t1z, t3x, by, t3z, t1x, by1, t1z, sx, 0.15, sz, cf, cfe, cex);
-      pushTri(t3x, by, t3z, t3x, by2, t3z, t1x, by1, t1z, sx, 0.15, sz, cf, cfe, cex);
-
-      // Right side wall (normal -perp)
-      pushTri(t2x, ay, t2z, t2x, by1, t2z, t4x, by, t4z, -sx, 0.15, -sz, cf, cfe, cex);
-      pushTri(t4x, by, t4z, t2x, by1, t2z, t4x, by2, t4z, -sx, 0.15, -sz, cf, cfe, cex);
+      const idx = i * idxPerSeg;
+      // Top quad (0,1,2) (1,3,2)
+      indices[idx]      = vBase;     indices[idx + 1]  = vBase + 1; indices[idx + 2]  = vBase + 2;
+      indices[idx + 3]  = vBase + 1; indices[idx + 4]  = vBase + 3; indices[idx + 5]  = vBase + 2;
+      // Left wall (0,2,4) (2,6,4)
+      indices[idx + 6]  = vBase;     indices[idx + 7]  = vBase + 2; indices[idx + 8]  = vBase + 4;
+      indices[idx + 9]  = vBase + 2; indices[idx + 10] = vBase + 6; indices[idx + 11] = vBase + 4;
+      // Right wall (1,5,3) (3,5,7)
+      indices[idx + 12] = vBase + 1; indices[idx + 13] = vBase + 5; indices[idx + 14] = vBase + 3;
+      indices[idx + 15] = vBase + 3; indices[idx + 16] = vBase + 5; indices[idx + 17] = vBase + 7;
     }
+
+    _fillGcodeColorBuffer(col, segs, filCols, initialColorMode, vertsPerSeg, filamentNozzleMap);
 
     return {
       isMesh: true,
       positions: pos,
-      normals: nrm,
-      colorsFilament: colFil,
-      colorsFeature: colFeat,
-      colorsExtruder: colExt,
-      layerEnds: layerSegEnds.map((n) => n * vertsPerSeg),
+      indices,
+      colors: col,
+      vertsPerSeg,
+      segs,
+      filCols,
+      filamentNozzleMap,
+      usedNozzles,
+      layerEnds: layerSegEnds.map((n) => n * idxPerSeg),
       layerZ,
       bounds,
       segments: nSegs,
+      originalSegs,
+      simplified,
+      mergeTol,
       paletteHex: gcodePaletteHex,
     };
   }
 
-  // Fallback for ultra-massive >160k-segment prints: crisp line segments
+  // Fallback only for truly extreme prints that still exceed cap after 4mm chain merging (opaque, never see-through)
+  const vertsPerSeg = 2;
   const pos = new Float32Array(nSegs * 6);
-  const colFil = new Float32Array(nSegs * 6);
-  const colFeat = new Float32Array(nSegs * 6);
-  const colExt = new Float32Array(nSegs * 6);
+  const col = new Float32Array(nSegs * 6);
   for (let i = 0; i < nSegs; i++) {
-    const [x1, y1, z1, x2, y2, z2, fKey, tIdx] = segs[i];
+    const [x1, y1, z1, x2, y2, z2] = segs[i];
     const o = i * 6;
     pos[o] = x1; pos[o + 1] = z1; pos[o + 2] = -y1;
     pos[o + 3] = x2; pos[o + 4] = z2; pos[o + 5] = -y2;
-    const cf = filCols[tIdx % filCols.length];
-    const cfe = FEATURE_COLORS[fKey] || FEATURE_COLORS.other;
-    const cex = EXTRUDER_COLORS[tIdx % EXTRUDER_COLORS.length];
-    for (let k = 0; k < 6; k += 3) {
-      colFil[o + k] = cf[0]; colFil[o + k + 1] = cf[1]; colFil[o + k + 2] = cf[2];
-      colFeat[o + k] = cfe[0]; colFeat[o + k + 1] = cfe[1]; colFeat[o + k + 2] = cfe[2];
-      colExt[o + k] = cex[0]; colExt[o + k + 1] = cex[1]; colExt[o + k + 2] = cex[2];
-    }
   }
+  _fillGcodeColorBuffer(col, segs, filCols, initialColorMode, vertsPerSeg, filamentNozzleMap);
   return {
     isMesh: false,
     positions: pos,
-    normals: null,
-    colorsFilament: colFil,
-    colorsFeature: colFeat,
-    colorsExtruder: colExt,
+    indices: null,
+    colors: col,
+    vertsPerSeg,
+    segs,
+    filCols,
+    filamentNozzleMap,
+    usedNozzles,
     layerEnds: layerSegEnds.map((n) => n * 2),
     layerZ,
     bounds,
     segments: nSegs,
+    originalSegs,
+    simplified,
+    mergeTol,
     paletteHex: gcodePaletteHex,
   };
 }
@@ -768,8 +704,8 @@ export function mountBambu3DViewer(containerEl, opts) {
     hemiGround: 0xcbd5e1,
     hemiInt: 1.05,
   } : {
-    bg: "#080A0D",
-    sceneBg: 0x090b0f,
+    bg: "#10141C",
+    sceneBg: 0x141923,
     barBg: "#111419",
     barBd: "rgba(255,255,255,0.08)",
     btnBg: "#191D24",
@@ -791,8 +727,8 @@ export function mountBambu3DViewer(containerEl, opts) {
     hintFg: "rgba(154,163,176,0.75)",
     playBg: "rgba(0,174,66,0.18)",
     playFg: "#36E875",
-    hemiGround: 0x1e293b,
-    hemiInt: 0.85,
+    hemiGround: 0x334155,
+    hemiInt: 1.15,
   };
 
   let disposed = false;
@@ -839,11 +775,11 @@ export function mountBambu3DViewer(containerEl, opts) {
         <div id="v3-hint" style="position:absolute;right:10px;bottom:8px;z-index:2;font-size:10px;color:${T.hintFg};pointer-events:none;">Drag to orbit · Right-drag to pan · Scroll to zoom</div>
       </div>
 
-      <div id="v3-scrubber" style="display:none;align-items:center;gap:8px;padding:6px 10px;background:${T.barBg};border-top:1px solid ${T.barBd};font-size:11px;font-variant-numeric:tabular-nums;z-index:3;">
-        <button type="button" id="v3-play" style="appearance:none;background:${T.playBg};color:${T.playFg};border:1px solid rgba(0,174,66,0.45);border-radius:3px;height:24px;padding:0 9px;font-size:11px;font-weight:700;cursor:pointer;">▶ Play</button>
-        <span id="v3-layer-lbl" style="color:${T.text};font-weight:700;min-width:115px;">Layer 0 / 0</span>
-        <input type="range" id="v3-slider" min="1" max="1" value="1" style="flex:1;accent-color:#00AE42;cursor:pointer;" />
-        <span id="v3-z-lbl" style="color:${T.muted};min-width:62px;text-align:right;">Z 0.0 mm</span>
+      <div id="v3-scrubber" style="display:none;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 10px;background:${T.barBg};border-top:1px solid ${T.barBd};font-size:11px;font-variant-numeric:tabular-nums;z-index:3;">
+        <button type="button" id="v3-play" style="appearance:none;background:${T.playBg};color:${T.playFg};border:1px solid rgba(0,174,66,0.45);border-radius:3px;height:24px;padding:0 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;">▶ Play</button>
+        <span id="v3-layer-lbl" style="color:${T.text};font-weight:700;min-width:92px;white-space:nowrap;">Layer 0 / 0</span>
+        <input type="range" id="v3-slider" min="1" max="1" value="1" style="flex:1 1 120px;min-width:80px;accent-color:#00AE42;cursor:pointer;" />
+        <span id="v3-z-lbl" style="color:${T.muted};min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;">Z 0.0 mm</span>
       </div>
     </div>
   `;
@@ -891,7 +827,7 @@ export function mountBambu3DViewer(containerEl, opts) {
   const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.65);
   fillLight.position.set(-220, 180, 120);
   scene.add(fillLight);
-  const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.55);
+  const rimLight = new THREE.DirectionalLight(0xb8d4ff, isLight ? 0.55 : 0.90);
   rimLight.position.set(-140, 160, -280);
   scene.add(rimLight);
   const underLight = new THREE.DirectionalLight(0xcbd5e1, 0.6);
@@ -1065,22 +1001,33 @@ export function mountBambu3DViewer(containerEl, opts) {
   const pidPath = isLive ? "live" : encodeURIComponent(String(printId));
 
   const updateLegend = () => {
+    const simNote = gcodeParsed?.simplified
+      ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid ${T.legendBd};opacity:0.78;font-size:9.5px;">Optimized ${Math.round(gcodeParsed.originalSegs / 1000)}k → ${Math.round(gcodeParsed.segments / 1000)}k segs (${gcodeParsed.mergeTol}mm)</div>`
+      : "";
     if (gcodeColorMode === "filament") {
-      const showHexes = (gcodeParsed?.paletteHex && gcodeParsed.paletteHex.length) ? gcodeParsed.paletteHex : filHexList;
-      legendEl.innerHTML = showHexes.map((hx, i) =>
+      const pal = gcodeParsed?.paletteHex || [];
+      const showHexes = (filHexList.length && (filHexList.length === 1 || filHexList.length >= pal.length))
+        ? filHexList
+        : (pal.length ? pal : ["#00AE42"]);
+      legendEl.innerHTML = showHexes.slice(0, 6).map((hx, i) =>
         `<div><span style="display:inline-block;width:8px;height:8px;background:${hx};border:1px solid rgba(255,255,255,0.35);border-radius:1px;margin-right:5px;"></span>Printed Filament${showHexes.length > 1 ? ` #${i + 1}` : ""}</div>`
-      ).join("");
+      ).join("") + simNote;
     } else if (gcodeColorMode === "feature") {
       legendEl.innerHTML = `
         <div><span style="display:inline-block;width:8px;height:8px;background:#FF8C1A;border-radius:1px;margin-right:5px;"></span>Outer Wall</div>
         <div><span style="display:inline-block;width:8px;height:8px;background:#F5C430;border-radius:1px;margin-right:5px;"></span>Inner Wall</div>
         <div><span style="display:inline-block;width:8px;height:8px;background:#E05252;border-radius:1px;margin-right:5px;"></span>Infill</div>
         <div><span style="display:inline-block;width:8px;height:8px;background:#38BDF8;border-radius:1px;margin-right:5px;"></span>Top / Bottom</div>
-        <div><span style="display:inline-block;width:8px;height:8px;background:#00AE42;border-radius:1px;margin-right:5px;"></span>Support</div>`;
+        <div><span style="display:inline-block;width:8px;height:8px;background:#00AE42;border-radius:1px;margin-right:5px;"></span>Support</div>` + simNote;
     } else {
-      legendEl.innerHTML = `
-        <div><span style="display:inline-block;width:8px;height:8px;background:#00AE42;border-radius:1px;margin-right:5px;"></span>Left Nozzle (T0)</div>
-        <div><span style="display:inline-block;width:8px;height:8px;background:#38BDF8;border-radius:1px;margin-right:5px;"></span>Right Nozzle (T1)</div>`;
+      const nozList = (gcodeParsed?.usedNozzles && gcodeParsed.usedNozzles.length) ? gcodeParsed.usedNozzles : [0, 1];
+      const nozLabels = { 0: "Left Nozzle (T0)", 1: "Right Nozzle (T1)" };
+      const nozHexes = ["#00AE42", "#38BDF8", "#F59E0B", "#EC4899"];
+      legendEl.innerHTML = nozList.map((n) => {
+        const hx = nozHexes[n % nozHexes.length];
+        const lbl = nozLabels[n] || `Nozzle T${n}`;
+        return `<div><span style="display:inline-block;width:8px;height:8px;background:${hx};border-radius:1px;margin-right:5px;"></span>${lbl}</div>`;
+      }).join("") + simNote;
     }
   };
 
@@ -1120,10 +1067,7 @@ export function mountBambu3DViewer(containerEl, opts) {
     gcodeColorMode = order[(order.indexOf(gcodeColorMode) + 1) % order.length];
     const lbls = { filament: "Color: Filament", feature: "Color: Feature", extruder: "Color: Extruder" };
     colBtn.textContent = lbls[gcodeColorMode];
-    const attr = gcodeColorMode === "filament"
-      ? gcodeParsed.colorsFilament
-      : (gcodeColorMode === "feature" ? gcodeParsed.colorsFeature : gcodeParsed.colorsExtruder);
-    activeGcodeObj.geometry.setAttribute("color", new THREE.BufferAttribute(attr, 3));
+    _fillGcodeColorBuffer(gcodeParsed.colors, gcodeParsed.segs, gcodeParsed.filCols, gcodeColorMode, gcodeParsed.vertsPerSeg, gcodeParsed.filamentNozzleMap);
     activeGcodeObj.geometry.attributes.color.needsUpdate = true;
     updateLegend();
     requestRender(2);
@@ -1131,8 +1075,8 @@ export function mountBambu3DViewer(containerEl, opts) {
 
   wireBtn.addEventListener("click", () => {
     wireframeOn = !wireframeOn;
-    wireBtn.style.borderColor = wireframeOn ? "rgba(0,174,66,0.55)" : "rgba(255,255,255,0.14)";
-    wireBtn.style.color = wireframeOn ? "#36E875" : "#D8DFE8";
+    wireBtn.style.borderColor = wireframeOn ? "rgba(0,174,66,0.55)" : T.btnBd;
+    wireBtn.style.color = wireframeOn ? (isLight ? "#065F26" : "#36E875") : T.btnFg;
     if (activeObj) {
       activeObj.traverse?.((ch) => {
         if (ch.isMesh && ch.material) {
@@ -1188,7 +1132,7 @@ export function mountBambu3DViewer(containerEl, opts) {
 
         const cell = new THREE.Group();
         cell.position.set(offX, 0, offZ);
-        cell.add(buildX2DBedPlate(isPrinted));
+        cell.add(buildX2DBedPlate(isPrinted, isLight));
 
         const obj = pl.build();
         const objWrap = new THREE.Group();
@@ -1220,6 +1164,18 @@ export function mountBambu3DViewer(containerEl, opts) {
       rootWrapper.position.set(128 - center.x, -box.min.y, -128 - center.z);
     }
 
+    if (!isLight) {
+      rootWrapper.traverse((ch) => {
+        if (!ch.isMesh || !ch.material) return;
+        const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+        mats.forEach((m) => {
+          if (m.color && !m.vertexColors) {
+            const lifted = liftDarkRgbForDarkTheme([m.color.r, m.color.g, m.color.b]);
+            m.color.setRGB(lifted[0], lifted[1], lifted[2]);
+          }
+        });
+      });
+    }
     scene.add(rootWrapper);
     activeObj = rootWrapper;
     rootWrapper.updateMatrixWorld(true);
@@ -1357,28 +1313,28 @@ export function mountBambu3DViewer(containerEl, opts) {
       await new Promise((r) => setTimeout(r, 15));
       if (disposed) return;
 
-      gcodeParsed = parseGcodeToGeometry(text, filRgbList);
+      gcodeParsed = parseGcodeToGeometry(text, filRgbList, gcodeColorMode, !isLight);
       if (!gcodeParsed.segments) throw new Error("No extrusion moves found in G-code");
 
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(gcodeParsed.positions, 3));
-      const cAttr = gcodeColorMode === "filament"
-        ? gcodeParsed.colorsFilament
-        : (gcodeColorMode === "feature" ? gcodeParsed.colorsFeature : gcodeParsed.colorsExtruder);
-      geo.setAttribute("color", new THREE.BufferAttribute(cAttr, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(gcodeParsed.colors, 3));
+      if (gcodeParsed.indices) {
+        geo.setIndex(new THREE.BufferAttribute(gcodeParsed.indices, 1));
+      }
 
       let obj;
       if (gcodeParsed.isMesh) {
-        geo.setAttribute("normal", new THREE.BufferAttribute(gcodeParsed.normals, 3));
         const mat = new THREE.MeshStandardMaterial({
           vertexColors: true,
+          flatShading: true,
           roughness: 0.42,
           metalness: 0.05,
           side: THREE.DoubleSide,
         });
         obj = new THREE.Mesh(geo, mat);
       } else {
-        const mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.92 });
+        const mat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: false });
         obj = new THREE.LineSegments(geo, mat);
       }
 

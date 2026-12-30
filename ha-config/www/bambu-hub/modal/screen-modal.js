@@ -11,9 +11,10 @@ import {
 } from "../core/util.js";
 import { openPrintModal } from "./print-modal.js";
 import { readX2dSnapshot } from "../core/x2d-state.js";
+import { mountModalShell } from "../core/modal-shell.js";
 
 let _activeScreenModal = null;
-let _screenEscHandler = null;
+let _activeScreenShell = null;
 
 function resolveTelemetryTag() {
   try {
@@ -31,10 +32,8 @@ function resolveTelemetryTag() {
 }
 
 export function closeScreenModal() {
-  if (_screenEscHandler) {
-    window.removeEventListener("keydown", _screenEscHandler);
-    _screenEscHandler = null;
-  }
+  const shell = _activeScreenShell;
+  _activeScreenShell = null;
   if (_activeScreenModal) {
     try {
       const tel = _activeScreenModal.querySelector("#sm-telemetry-slot > *");
@@ -43,6 +42,7 @@ export function closeScreenModal() {
     _activeScreenModal.remove();
     _activeScreenModal = null;
   }
+  if (shell) shell.unmount();
 }
 
 export function updateScreenModal(hass) {
@@ -284,7 +284,7 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
         cursor: pointer;
         text-align: left;
       }
-      .bh-sm-pick-lbl { white-space: nowrap; }
+      .bh-sm-pick-lbl { white-space: normal; overflow-wrap: anywhere; min-width: 0; line-height: 1.25; }
       .bh-sm-meta {
         display: flex;
         align-items: center;
@@ -558,9 +558,6 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
   applyUpdate(hass);
 
   overlay.querySelector("#sm-close")?.addEventListener("click", closeScreenModal);
-  overlay.addEventListener("click", (ev) => {
-    if (ev.target === overlay) closeScreenModal();
-  });
   overlay.querySelector("#sm-btn-light")?.addEventListener("click", () => {
     curHass.callService("light", "toggle", { entity_id: `light.${p}_chamber_light` });
   });
@@ -584,8 +581,11 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
     }, { minWidth: btn.getBoundingClientRect().width, light: isLightTheme(curHass) });
   });
 
-  _screenEscHandler = (ev) => {
-    if (ev.key === "Escape") closeScreenModal();
-  };
-  window.addEventListener("keydown", _screenEscHandler);
+  _activeScreenShell = mountModalShell({
+    key: "x2d-screen",
+    hostEl: overlay,
+    backdropEl: overlay,
+    focusEl: overlay.querySelector("#sm-close"),
+    onRequestClose: () => closeScreenModal(),
+  });
 }
