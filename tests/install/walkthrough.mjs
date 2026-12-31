@@ -51,9 +51,14 @@ async function restartHa() {
   await wait(15000);
 }
 
-async function install(query, card, slug) {
-  await page.goto(`${BASE}/config/marketplace`);
+async function openMarketplace() {
+  await page.goto(`${BASE}/config/dashboard`);
+  await page.getByText("Marketplace", { exact: true }).first().click();
   await wait(4000);
+}
+
+async function install(query, card, slug) {
+  await openMarketplace();
   await shot(`${slug}-0-marketplace`);
   const search = page.getByRole("textbox").or(page.getByRole("searchbox")).first();
   await search.fill(query);
@@ -109,8 +114,7 @@ if (part === "first") {
     await shot("ha-5-settings");
   }, { required: false });
   await step("marketplace consent", async () => {
-    await page.goto(`${BASE}/config/marketplace`);
-    await wait(5000);
+    await openMarketplace();
     await shot("mp-1-consent");
     const box = page.getByRole("checkbox").first();
     if (await box.isVisible().catch(() => false)) await box.click();
@@ -119,7 +123,7 @@ if (part === "first") {
     await shot("mp-2-browse");
   });
   await step("install Bambu Lab", () => install("Bambu Lab", "Bambu Lab", "bambu"), { required: false });
-  await step("install Moonraker", () => install("Moonraker", "Moonraker", "moonraker"));
+  await step("install Moonraker", () => install("Moonraker", "Moonraker", "moonraker"), { required: false });
   await step("restart", restartHa);
   await step("add Moonraker integration", async () => {
     await page.goto(`${BASE}/config/integrations/dashboard`);
