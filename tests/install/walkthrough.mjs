@@ -8,6 +8,8 @@ const HOST = new URL(BASE).hostname;
 const SHOTS = process.env.SHOTS;
 const PROFILE = "/tmp/ha-profile";
 const part = process.argv[2];
+const MODE = process.env.MODE || "both";
+const has = (p) => MODE === "both" || MODE === p;
 const soft = [];
 
 const ctx = await chromium.launchPersistentContext(PROFILE, { viewport: { width: 1200, height: 760 }, colorScheme: "light" });
@@ -109,8 +111,8 @@ if (part === "first") {
     await wait(3000);
     await shot("mp-2-browse");
   });
-  await step("install Bambu Lab", () => install("Bambu Lab", "Bambu Lab", "bambu"), { required: false });
-  await step("connect the Ender through Moonraker", async () => {
+  if (has("bambu")) await step("install Bambu Lab", () => install("Bambu Lab", "Bambu Lab", "bambu"), { required: false });
+  if (has("ender")) await step("connect the Ender through Moonraker", async () => {
     await install("Moonraker", "Moonraker", "moonraker");
     await field(/^host/i).fill(HOST);
     await wait(300);
@@ -180,9 +182,11 @@ if (part === "dashboard") {
   await step("printer card rendered", async () => {
     await page.goto(`${BASE}/3d-printing/overview`);
     await page.locator("bambu-printer-hub-v4").waitFor({ state: "attached", timeout: 30000 });
-    await page.locator('[data-printer-filter="ender_s1_plus"]').first().click();
+    if (MODE === "both") await page.locator('[data-printer-filter="ender_s1_plus"]').first().click();
     await wait(3000);
-    await shot("dash-ender");
+    await shot("dash-last-printer");
+    const card = MODE === "bambu" ? "bambu-ams-graphic-v4" : "bambu-ender-card-v4";
+    await page.locator(card).waitFor({ state: "visible", timeout: 5000 });
   });
   await step("spoolman", async () => {
     await page.goto(`http://${HOST}:7912`);
@@ -192,7 +196,7 @@ if (part === "dashboard") {
     await wait(3000);
     await shot("spoolman-2-add");
   }, { required: false });
-  await step("spoolmansync", async () => {
+  if (has("bambu")) await step("spoolmansync", async () => {
     await page.goto(`http://${HOST}:3000`);
     await wait(6000);
     await shot("sync-1-home");

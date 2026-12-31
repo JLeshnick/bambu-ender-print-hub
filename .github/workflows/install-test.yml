@@ -3,8 +3,8 @@ name: Full install test
 # Follows the setup guide on a clean machine: real Home Assistant, Spoolman and Klipper.
 on:
   workflow_dispatch:
-  push:
-    branches: ["guide/**"]
+  pull_request:
+    paths: ["setup.py", "deploy.sh", "docker-compose.yml", "ops/**", "ha-config/**", "vault/**", "tests/install/**", ".github/workflows/install-test.yml"]
   schedule:
     - cron: "0 9 1 * *"
 
@@ -13,6 +13,12 @@ permissions:
 
 jobs:
   install:
+    name: Install (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [both, bambu, ender]
+    if: ${{ github.repository == 'JLeshnick/bambu-ender-print-hub' }} # only in the original repo
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -28,6 +34,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Follow the setup guide
         run: bash tests/install/run.sh
+        env:
+          MODE: ${{ matrix.mode }}
       - name: Container logs
         if: failure()
         run: |
@@ -36,6 +44,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: install-shots
+          name: install-shots-${{ matrix.mode }}
           path: /tmp/install-shots
           retention-days: 7

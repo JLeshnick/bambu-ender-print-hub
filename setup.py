@@ -214,7 +214,7 @@ def main() -> int:
     prefix, moonraker, mainsail = old_prefix, site_value("moonrakerUrl"), site_value("mainsailUrl")
     if "bambu" in printers:
         if interactive and not args.bambu_prefix:
-            print("\nIn Home Assistant, open Developer tools > States and search 'print_status'.\n"
+            print("\nIn Home Assistant, open Settings > Tools > States and search 'print_status'.\n"
                   "Paste that whole entity ID, or press Enter to fill it in later by re-running this script.")
         prefix = ask(args.bambu_prefix, "Bambu entity prefix", old_prefix, parse_prefix, interactive)
     if "ender" in printers:

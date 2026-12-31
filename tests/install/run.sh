@@ -11,16 +11,20 @@ HERE="$SRC/tests/install"
 export SHOTS="${SHOTS:-/tmp/install-shots}"
 mkdir -p "$SHOTS"
 STACK="$HOME/3dprint-stack"
+export MODE="${MODE:-both}" # both, bambu or ender
+has() { [[ "$MODE" == both || "$MODE" == "$1" ]]; }
 PREFIX=x2d_00m00a123456789
 IP="$(hostname -I | awk '{print $1}')"
 export HA_BASE="http://$IP:8123"
 step() { echo; echo "::group::$*"; }
 done_step() { echo "::endgroup::"; }
 
+if has ender; then
 step "Virtual Klipper printer"
 git clone -q --depth 1 https://github.com/mainsail-crew/virtual-klipper-printer.git /tmp/vkp
 (cd /tmp/vkp && docker compose up -d --quiet-pull)
 done_step
+fi
 
 step "Private copy, cloned to ~/3dprint-stack"
 git config --global user.name "Setup Test"
@@ -34,7 +38,10 @@ cd "$STACK"
 done_step
 
 step "setup.py (first run, Bambu prefix skipped)"
-printf '%s\n' both "" "http://$IP:7125" "" "$HA_BASE" America/New_York F n | python3 setup.py | tee "$SHOTS/setup-1.txt"
+answers=("$MODE")
+has bambu && answers+=("")
+has ender && answers+=("http://$IP:7125" "")
+printf '%s\n' "${answers[@]}" "$HA_BASE" America/New_York F n | python3 setup.py | tee "$SHOTS/setup-1.txt"
 done_step
 
 step "Start containers"
@@ -48,28 +55,32 @@ step "Home Assistant in the browser"
 node "$HERE/walkthrough.mjs" first
 done_step
 
-step "Token and simulated Bambu"
+step "Token"
 sed -i "s|^HA_TOKEN=.*|HA_TOKEN=$(cat /tmp/ha_token)|" .env
+if has bambu; then
 python3 "$HERE/fake_bambu.py" "$HA_BASE" /tmp/ha_token "$PREFIX" > /tmp/fake_bambu.log 2>&1 &
 FAKE=$!
-trap 'kill $FAKE 2>/dev/null || true' EXIT
+trap 'kill "$FAKE" 2>/dev/null || true' EXIT
 sleep 6
 node "$HERE/walkthrough.mjs" states
 printf '%s\n' "" "sensor.${PREFIX}_print_status" "" "" "" "" "" "" | python3 setup.py | tee "$SHOTS/setup-2.txt"
+fi
 done_step
 
 step "Deploy"
+probe="api/"
+has bambu && probe="api/states/sensor.${PREFIX}_print_status"
 docker compose up -d
-for _ in $(seq 1 90); do curl -fsS -o /dev/null -H "Authorization: Bearer $(cat /tmp/ha_token)" "$HA_BASE/api/states/sensor.${PREFIX}_print_status" 2>/dev/null && break; sleep 2; done
+for _ in $(seq 1 90); do curl -fsS -o /dev/null -H "Authorization: Bearer $(cat /tmp/ha_token)" "$HA_BASE/$probe" 2>/dev/null && break; sleep 2; done
 python3 ops/bootstrap_ha.py
 git add -A && git commit -q -m "Configure my printers" && git push -q
 ./deploy.sh master | tee "$SHOTS/deploy.txt"
 crontab ops/crontab.txt
 done_step
 
-step "Real print on the virtual Ender"
+step "Spools, and a real print on the virtual Ender"
 python3 "$HERE/seed_spools.py"
-python3 "$HERE/test_print.py" "http://$IP:7125" files/db/prints.db
+if has ender; then python3 "$HERE/test_print.py" "http://$IP:7125" files/db/prints.db; fi
 done_step
 
 step "First backup"
