@@ -1367,6 +1367,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       bays: bays.map((b) => [b.label, b.pct, b.remG, b.primaryCol, b.isFeeding, b.syncConflict, b.syncStale, b.spoolId]),
       sel: this._selectedSlot,
       plate: [this._plateOccupied, this._bedFromServer],
+      // Redraw as the print grows: every layer for the real 3D model, every stage for the drawing
+      chamber: [this._chamberGen || 0, live ? (this._chamber3dBeta ? live.curLayer : Math.floor(live.progress / 100 * 6)) : null],
     });
     const sig = JSON.stringify({
       structSig,
@@ -1413,6 +1415,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
     };
 
     const shelfSig = JSON.stringify({
+      chamberGen: this._chamberGen || 0,
       shelfOpen: this._shelfOpen,
       invLoading: this._invLoading && this._invSpools.length === 0,
       invErr: this._invError,
@@ -1674,6 +1677,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
         filamentColors: activeCols,
         isFinished: Boolean(showFinishedPlate),
         onReady: () => {
+          this._chamberGen = (this._chamberGen || 0) + 1; // model loaded: force a full redraw
           this._lastSig = "";
           if (this._hass) this._render();
         },
