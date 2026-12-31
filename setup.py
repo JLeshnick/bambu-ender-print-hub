@@ -233,6 +233,8 @@ def main() -> int:
         origins.append(ha_url)
     write_env({
         "TZ": tz,
+        "STACK_UID": str(os.getuid() if hasattr(os, "getuid") else 1000),
+        "STACK_GID": str(os.getgid() if hasattr(os, "getgid") else 1000),
         "PRINTERS": ",".join(printers),
         "COMPOSE_PROFILES": ",".join((["bambu"] if "bambu" in printers else []) + (["sync"] if sync else [])),
         "PRINTER_PREFIX": prefix,

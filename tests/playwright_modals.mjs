@@ -408,25 +408,25 @@ try {
     }
     const noXss = !window.__fel30Xss;
 
-    // 4. V-4: custom tag "Gift" appears in Tag filter menu and matches search
+    // 4. V-4: custom tag "Prototype" appears in Tag filter menu and matches search
     const p108 = log?._prints?.find((x) => String(x.id) === "108");
     const origTags = p108 ? [...(p108.tags || [])] : [];
-    if (p108) p108.tags = ["Gummi", "Gift"];
+    if (p108) p108.tags = ["Personal", "Prototype"];
     log?.shadowRoot?.getElementById("f-tag-btn")?.click();
     await new Promise((r) => setTimeout(r, 40));
     const menuTxt = document.body.querySelector('[role="listbox"]')?.textContent || "";
-    const hasGiftOpt = menuTxt.includes("Gift");
+    const hasCustomTagOpt = menuTxt.includes("Prototype");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-    log._filter = "gift";
+    log._filter = "prototype";
     log._renderRows();
-    const giftRows = log.shadowRoot.querySelectorAll("tr.click-row").length;
+    const customTagRows = log.shadowRoot.querySelectorAll("tr.click-row").length;
     log._filter = "";
     if (p108) p108.tags = origTags;
     log._renderRows();
 
     return {
-      ok: vTabFs === "12px" && vInfoW >= 200 && vDelCol !== "rgb(238, 242, 246)" && v3Ok && open107.includes("107") && urlCleared && open106.includes("106") && noXss && hasGiftOpt && giftRows === 1,
-      vTabFs, vInfoW, vDelCol, v3Ok, open107, urlCleared, open106, noXss, hasGiftOpt, giftRows,
+      ok: vTabFs === "12px" && vInfoW >= 200 && vDelCol !== "rgb(238, 242, 246)" && v3Ok && open107.includes("107") && urlCleared && open106.includes("106") && noXss && hasCustomTagOpt && customTagRows === 1,
+      vTabFs, vInfoW, vDelCol, v3Ok, open107, urlCleared, open106, noXss, hasCustomTagOpt, customTagRows,
     };
   });
   if (!c4Res.ok) throw new Error("Commit 4 checks failed: " + JSON.stringify(c4Res));

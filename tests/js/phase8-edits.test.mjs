@@ -11,20 +11,20 @@ const { mergeRowTagSelection, computeRequeueEstimate } = await import(utilUrl);
 
 // FEL-10: row tag replacement preserves other tags
 assert.deepEqual(
-  mergeRowTagSelection(["Gummi", "Favorite", "Gift"], "Gummi", "Peanut"),
-  ["Peanut", "Favorite", "Gift"]
+  mergeRowTagSelection(["Personal", "Favorite", "Gift"], "Personal", "Spare"),
+  ["Spare", "Favorite", "Gift"]
 );
 assert.deepEqual(
-  mergeRowTagSelection(["Gummi", "Favorite", "Gift"], "Gummi", ""),
+  mergeRowTagSelection(["Personal", "Favorite", "Gift"], "Personal", ""),
   ["Favorite", "Gift"]
 );
 assert.deepEqual(
-  mergeRowTagSelection([], "", "Gummi"),
-  ["Gummi"]
+  mergeRowTagSelection([], "", "Personal"),
+  ["Personal"]
 );
 assert.deepEqual(
-  mergeRowTagSelection(["Gummi", "Peanut"], "Gummi", "Peanut"),
-  ["Peanut"]
+  mergeRowTagSelection(["Personal", "Spare"], "Personal", "Spare"),
+  ["Spare"]
 );
 
 // C-3: re-queue uses sliced total (or % scale) for failed/cancelled prints
