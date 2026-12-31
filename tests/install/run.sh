@@ -80,7 +80,7 @@ done_step
 
 step "Spools, and a real print on the virtual Ender"
 python3 "$HERE/seed_spools.py"
-if has ender; then python3 "$HERE/test_print.py" "http://$IP:7125" files/db/prints.db; fi
+if has ender; then python3 "$HERE/virtual_print.py" "http://$IP:7125" files/db/prints.db; fi
 done_step
 
 step "First backup"

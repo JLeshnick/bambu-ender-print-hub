@@ -83,6 +83,17 @@ except Exception as exc:
     check("Vault auth guard (:8124/api/export/prints.csv unauthed == 401)", False, str(exc))
 
 # 2. Bambu Cloud / Hybrid mode & automations
+# The API answers before integrations and automations finish loading, so wait for "RUNNING".
+for attempt in range(60):
+    try:
+        ha_state = json.loads(logger.ha_get("/api/config")[0].decode()).get("state", "RUNNING")
+    except (OSError, ValueError, AttributeError):
+        break  # the checks below report a real failure
+    if ha_state == "RUNNING":
+        break
+    if attempt == 0:
+        print("[INFO] Home Assistant is still starting; waiting up to 2 minutes...", flush=True)
+    time.sleep(2)
 raw_states, _ = logger.ha_get("/api/states")
 states = {s["entity_id"]: s for s in json.loads(raw_states.decode())}
 lan_mode = states.get(f"binary_sensor.{logger.PRINTER_PREFIX}_developer_lan_mode", {}).get("state")
