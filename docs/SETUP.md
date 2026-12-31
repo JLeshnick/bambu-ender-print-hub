@@ -52,7 +52,7 @@ Stuck? See [Troubleshooting](#troubleshooting).
 
 1. On your computer, install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) and insert the SD card.
 2. Choose your Pi model, then **Raspberry Pi OS (other) → Raspberry Pi OS Lite (64-bit)**, then the SD card.
-3. When it offers to customise the settings, set:
+3. When it offers to customize the settings, set:
    - **Hostname:** `print-pi`
    - **Username and password:** your choice. Write them down.
    - **Wi-Fi:** your network name and password (skip this if you're using a cable)
@@ -375,6 +375,6 @@ cd ~/3dprint-stack && ./verify-stack.sh
 | Ender shows up, but its buttons do nothing | Check `cors_domains` in step 5b. It must match the address in your browser exactly |
 | Bambu shows **Offline** | Check it's on and works in Bambu Handy, then check the prefix in step 6 |
 | Temperature check fails in `verify-stack.sh` | Home Assistant and `setup.py` are using different units. Change one to match |
-| A page works by address but not by name | Use the number address everywhere. Spoolman rejects names it doesn't recognise |
+| A page works by address but not by name | Use the number address everywhere. Spoolman rejects names it doesn't recognize |
 
 Still stuck? [Open an issue](https://github.com/JLeshnick/bambu-ender-print-hub/issues) and include the output of `./verify-stack.sh`. **Remove your printer's serial number first.** It's the part after `x2d_` or similar.
