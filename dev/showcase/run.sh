@@ -21,6 +21,7 @@ python3 ops/migrate_db.py
 docker compose up -d --quiet-pull
 for _ in $(seq 1 90); do curl -fsS -o /dev/null "$HA_BASE/manifest.json" 2>/dev/null && break; sleep 2; done
 python3 "$HERE/onboard.py" "$HA_BASE"
+sleep 8 # let Home Assistant write the new token to disk before it is restarted
 sed -i "s|^HA_TOKEN=.*|HA_TOKEN=$(cat /tmp/ha_token)|" .env
 
 echo idle > /tmp/demo_mode
