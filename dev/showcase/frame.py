@@ -12,7 +12,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 SRC = Path(sys.argv[1])
 OUT = Path(__file__).resolve().parents[2] / "docs/images/showcase"
 SS = 2  # draw frames at double size, then shrink for smooth edges
-BACK = {"dark": ("#10231c", "#0b1120", "#1b2a4a"), "light": ("#e3f5ea", "#eef3fb", "#d5e2fa")}
+BACK = {"dark": ("#14533a", "#0f1b33", "#2b3f7a"), "light": ("#e3f5ea", "#eef3fb", "#d5e2fa")}
 
 
 def rgb(h):
@@ -194,8 +194,22 @@ def phones(name, shots, tone):
     save(c, name)
 
 
+def growth(name):
+    """Looping picture of the live 3D view as the print builds up."""
+    files = sorted(SRC.glob("grow-*.png"))
+    frames = []
+    for f in files:
+        im = Image.open(f).convert("RGB")
+        frames.append(im.resize((640, round(im.height * 640 / im.width)), Image.LANCZOS))
+    OUT.mkdir(parents=True, exist_ok=True)
+    frames[0].save(OUT / f"{name}.webp", save_all=True, append_images=frames[1:], loop=0, quality=82, method=6,
+                   duration=[90] * (len(frames) - 1) + [1800])
+    print(name, frames[0].size, (OUT / f"{name}.webp").stat().st_size // 1024, "KB")
+
+
 if __name__ == "__main__":
-    hero("hero", "printer", "ender", "dark", "light")
+    hero("hero", "shelf", "ender", "dark", "light")
+    growth("print-growing")
     split("light-and-dark", "analytics")
     for shot, tone in (("shelf", "dark"), ("ender", "light"), ("log", "light"), ("detail-vase", "dark"), ("detail-planter", "light"), ("detail-curves", "dark"),
                        ("queue", "dark"), ("schedule", "light"), ("breakdown", "dark"), ("telemetry", "dark"), ("system", "light"), ("spoolman", "light")):

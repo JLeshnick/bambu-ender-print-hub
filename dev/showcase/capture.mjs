@@ -39,6 +39,46 @@ function reading(eid, ts) {
   return 0;
 }
 
+// Frames of the print growing in the chamber, for an animated picture.
+async function recordGrowth(page) {
+  await page.evaluate(() => {
+    const find = (root, sel) => {
+      for (const el of root.querySelectorAll("*")) {
+        if (el.matches(sel)) return el;
+        const hit = el.shadowRoot && find(el.shadowRoot, sel);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const hub = find(document, "bambu-printer-hub-v4");
+    const ams = hub.shadowRoot.querySelector("bambu-ams-graphic-v4");
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ams), "hass").set;
+    const base = ams._hass;
+    Object.defineProperty(ams, "hass", { set() {}, get: () => base, configurable: true }); // ignore live updates
+    window.__frame = (t) => {
+      const p = ams._prefix;
+      const layer = Math.max(1, Math.round(260 * t));
+      const states = { ...base.states };
+      const put = (k, v) => { states[`sensor.${p}_${k}`] = { ...states[`sensor.${p}_${k}`], state: String(v) }; };
+      put("print_progress", Math.round(100 * t));
+      put("current_layer", layer);
+      put("remaining_time", (3.53 * (1 - t)).toFixed(2));
+      setter.call(ams, { ...base, states });
+      const head = ams.shadowRoot.querySelector(".x2d-head-runner");
+      if (head) head.setAttribute("style", `animation:none;transform:translateX(${(Math.sin(t * 55) * 88).toFixed(1)}px)`);
+      return ams.shadowRoot.getElementById("x2d-anim-3d") ? "3d" : "drawing";
+    };
+  });
+  const svg = page.locator("svg.x2d-hero-svg").first();
+  const n = 60;
+  for (let i = 0; i < n; i += 1) {
+    const kind = await page.evaluate((t) => window.__frame(t), (i + 1) / n);
+    if (kind !== "3d") throw new Error("live model missing");
+    await page.waitForTimeout(60);
+    await svg.screenshot({ path: path.join(OUT, `grow-${String(i).padStart(2, "0")}.png`) });
+  }
+}
+
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--font-render-hinting=none"] });
 
 async function open({ dark, phone }) {
@@ -98,6 +138,8 @@ for (const dark of [true, false]) {
     await d.page.locator("#x2d-anim-3d").first().waitFor({ state: "attached", timeout: 90000 });
     await d.wait(1500);
   });
+  if (dark) await d.step("growth", () => recordGrowth(d.page));
+  if (dark) await d.go("overview", 14000);
   await d.step("shelf", async () => { await d.page.locator("#btn-toggle-shelf").first().click(); await d.wait(4000); });
   await d.step("ender", async () => {
     await d.go("overview", 9000);
