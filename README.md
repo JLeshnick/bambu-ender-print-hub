@@ -1,27 +1,89 @@
+<div align="center">
+
 # Bambu + Ender Print Hub
 
-A 3D printing dashboard for your home, running on a Raspberry Pi. It works with a Bambu Lab printer, a Klipper-based Ender, or both on one screen.
+**One beautiful home for all your 3D printing.**<br>
+Watch every print, know every spool, and keep the whole history, on a Raspberry Pi you own.
 
-![The Bambu view: spool shelf on the left, printer with loaded AMS spools and a print in progress on the right](docs/images/dashboard-bambu.webp)
+[**Set it up**](docs/SETUP.md) &nbsp;·&nbsp; [See the features](#a-look-around) &nbsp;·&nbsp; [Will it work with my printer?](#will-it-work-with-my-printer)
 
-**[→ Setup guide](docs/SETUP.md)**: step by step from a blank SD card, with pictures.
+<img src="docs/images/showcase/hero.webp" width="100%" alt="The dashboard on a laptop showing the Bambu view and spool shelf, with the Ender view on a phone">
 
-## What it does
+</div>
 
-- **Print log:** every print recorded automatically, with filament used, cost, duration, photo and pauses
-- **Spools:** what is loaded where and how much is left, through [Spoolman](https://github.com/Donkie/Spoolman)
-- **Queue, analytics and temperature history**
-- **`.3mf` library** with an in-browser 3D and G-code viewer
-- **Discord alerts** (optional) for pauses, errors, low spools and failed backups
-- **Nightly backups**, on the Pi or also off-site
+## A look around
 
-Built on [Home Assistant](https://www.home-assistant.io/). Bambu Handy and Bambu Cloud keep working.
+### Watch it print, live
 
-| Ender view | Print log |
-|---|---|
-| ![Ender view with a print in progress](docs/images/dashboard-ender.webp) | ![Print log with filament, cost and result for each print](docs/images/print-log.webp) |
+<img align="right" src="docs/images/showcase/print-growing.webp" width="42%" alt="Animation of a planter building up layer by layer inside the printer">
 
-<sub>Pictures show sample data. The printers are drawings; yours will look the same.</sub>
+The model in the chamber is **your actual print**, drawn from its G-code and growing layer by layer in the color you loaded.
+
+- Progress, time left and temperatures at a glance
+- See what's in every AMS slot and how much is left
+- Bambu and Ender one tap apart
+
+<sub>Turn it on in the **System** tab under **Beta Features → Enable Live 3D Chamber**. Until then you see a simple drawing that grows with the print. Bambu only.</sub>
+
+<br clear="right">
+
+<img src="docs/images/showcase/ender.webp" width="100%" alt="Ender view with a print in progress, temperatures and controls">
+
+### Light or dark
+
+Both themes are designed by hand, down to every chart.
+
+<img src="docs/images/showcase/light-and-dark.webp" width="100%" alt="The analytics screen, half in the light theme and half in the dark theme">
+
+### Every spool, on a shelf
+
+Drag a roll onto the printer to load it. The shelf knows what's running low and what you're missing.
+
+<img src="docs/images/showcase/shelf.webp" width="100%" alt="Spool shelf with colored rolls next to the open AMS">
+
+### Every print, remembered
+
+Nothing to fill in. Filament, cost, time and result are logged by themselves, and you can search and filter all of it.
+
+<img src="docs/images/showcase/log.webp" width="100%" alt="Print log with thumbnails, filament, status, duration, weight and cost">
+
+### Open any print in 3D
+
+Spin the model, scrub through its layers, or replay the print.
+
+<img src="docs/images/showcase/detail-vase.webp" width="100%" alt="Interactive 3D view of a pink spiral vase with a layer slider">
+
+### See what your printing adds up to
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/showcase/breakdown.webp" width="100%" alt="Breakdown of filament, materials, cost and color mix"><br><b>Where the filament and money go</b></td>
+<td width="50%"><img src="docs/images/showcase/schedule.webp" width="100%" alt="Timeline of every print by day and hour"><br><b>Every print on a timeline</b></td>
+</tr>
+<tr>
+<td><img src="docs/images/showcase/telemetry.webp" width="100%" alt="Temperature and humidity charts for both printers"><br><b>Temperatures and humidity, for both printers</b></td>
+<td><img src="docs/images/showcase/detail-curves.webp" width="100%" alt="Temperature curves for a single print"><br><b>The heat history of any single print</b></td>
+</tr>
+<tr>
+<td><img src="docs/images/showcase/queue.webp" width="100%" alt="Print queue with priorities and loaded filament check"><br><b>A queue that knows if the right spool is loaded</b></td>
+<td><img src="docs/images/showcase/system.webp" width="100%" alt="System health page"><br><b>Backups, updates and health in one place</b></td>
+</tr>
+</table>
+
+### In your pocket
+
+The whole thing works on your phone, through the free Home Assistant app.
+
+<img src="docs/images/showcase/phones.webp" width="100%" alt="Four phones showing the printer, print log, 3D model and analytics">
+
+### And also
+
+- **Discord alerts** when a print pauses, fails or a spool runs low
+- **A `.3mf` library** that links your project files to the prints you made from them
+- **Automatic nightly backups**, on the Pi or to the cloud
+- **Private:** it runs in your house. Bambu Handy keeps working too
+
+<sub>Real screens from the app, filled with sample prints. The printer pictures are original drawings.</sub>
 
 ## Will it work with my printer?
 
@@ -35,7 +97,17 @@ Built on [Home Assistant](https://www.home-assistant.io/). Bambu Handy and Bambu
 
 This started as one person's home setup, so you may need to do some troubleshooting.
 
+## Set it up
+
+You need a Raspberry Pi 4 or 5 (4 GB), a 64 GB SD card, a free GitHub account, and an evening. An Ender must already be running Klipper.
+
+### [→ Follow the illustrated setup guide](docs/SETUP.md)
+
+No Linux experience needed: every command is there to copy. An automated test follows the same main steps on a clean Linux machine, for a Bambu, an Ender, and both.
+
 ## How it fits together
+
+It's built on [Home Assistant](https://www.home-assistant.io/) and [Spoolman](https://github.com/Donkie/Spoolman), both free and open source.
 
 ```mermaid
 flowchart LR
@@ -50,12 +122,6 @@ flowchart LR
     end
     Pi --> P["Your phone or computer"]
 ```
-
-## Install
-
-You need a Raspberry Pi 4 or 5 with 4 GB of memory, a 64 GB SD card, a free GitHub account, and an evening. An Ender must already be running Klipper and Moonraker.
-
-**Follow the [setup guide](docs/SETUP.md).** An automated test follows its main steps on a clean Linux machine for each combination of printers, using a real Home Assistant, a virtual Klipper printer and a simulated Bambu.
 
 ## Everyday use
 
@@ -98,6 +164,8 @@ pip install -r requirements-dev.txt
 make check    # lint and tests, no printer needed
 make dev      # offline dashboard at http://127.0.0.1:8765/dev/harness.html
 ```
+
+To refresh the pictures in this README, run the **README screenshots** workflow, then `python3 dev/showcase/frame.py` on its download.
 
 Add `?printers=ender` or `?printers=bambu` to preview a single-printer install. [AGENTS.md](AGENTS.md) has the technical notes.
 

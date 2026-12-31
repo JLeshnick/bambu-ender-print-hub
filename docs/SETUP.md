@@ -337,6 +337,7 @@ You can skip its **Automations** page. Usage tracking works without it.
 
 ## Optional extras
 
+- **The live 3D model inside the Bambu:** open the **System** tab, scroll to **Beta Features**, and click **Enable Live 3D Chamber**. It's remembered per device.
 - **On your phone:** install the Home Assistant app and enter the same address. It works while you're on your home Wi-Fi.
 - **Away from home:** use [Tailscale](https://tailscale.com/), a free private VPN. Don't open ports on your router.
 - **The dark look in the README pictures:** click your name at the bottom left and choose the **Bambu Studio Dark** theme.

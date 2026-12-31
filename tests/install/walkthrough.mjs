@@ -12,7 +12,7 @@ const MODE = process.env.MODE || "both";
 const has = (p) => MODE === "both" || MODE === p;
 const soft = [];
 
-const ctx = await chromium.launchPersistentContext(PROFILE, { viewport: { width: 1200, height: 760 }, colorScheme: "light" });
+const ctx = await chromium.launchPersistentContext(PROFILE, { viewport: { width: 1200, height: 760 }, deviceScaleFactor: 2, colorScheme: "light" });
 const page = ctx.pages()[0] || (await ctx.newPage());
 page.setDefaultTimeout(20000);
 

@@ -4,8 +4,6 @@ name: README screenshots
 # Download the "showcase" artifact, then run dev/showcase/frame.py on it.
 on:
   workflow_dispatch:
-  push:
-    branches: ["showcase/**"]
 
 permissions:
   contents: read

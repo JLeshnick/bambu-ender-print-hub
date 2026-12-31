@@ -744,7 +744,7 @@ export class BambuSystemHealthCard extends BambuBaseCard {
                   <span class="badge ${beta3d ? "live" : ""}" id="beta-3d-badge">${beta3d ? "ON" : "OFF"}</span>
                 </div>
                 <div style="color:var(--secondary-text-color,#8B939F);">
-                  Live 3D G-code model inside the X2D build chamber (this browser only; falls back to Benchy spritesheet).
+                  Live 3D G-code model inside the X2D build chamber (this browser only; falls back to a simple drawing).
                 </div>
               </div>
               <button type="button" class="pill-btn ${beta3d ? "accent" : ""}" id="btn-toggle-beta-3d" style="cursor:pointer;">${beta3d ? "Live 3D Chamber: ON" : "Enable Live 3D Chamber"}</button>

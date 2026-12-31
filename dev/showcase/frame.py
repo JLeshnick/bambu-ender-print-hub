@@ -200,9 +200,9 @@ def growth(name):
     frames = []
     for f in files:
         im = Image.open(f).convert("RGB")
-        frames.append(im.resize((640, round(im.height * 640 / im.width)), Image.LANCZOS))
+        frames.append(clip(im.resize((640, round(im.height * 640 / im.width)), Image.LANCZOS), 22))
     OUT.mkdir(parents=True, exist_ok=True)
-    frames[0].save(OUT / f"{name}.webp", save_all=True, append_images=frames[1:], loop=0, quality=82, method=6,
+    frames[0].save(OUT / f"{name}.webp", save_all=True, append_images=frames[1:], loop=0, quality=82, method=4,
                    duration=[90] * (len(frames) - 1) + [1800])
     print(name, frames[0].size, (OUT / f"{name}.webp").stat().st_size // 1024, "KB")
 
@@ -211,7 +211,7 @@ if __name__ == "__main__":
     hero("hero", "shelf", "ender", "dark", "light")
     growth("print-growing")
     split("light-and-dark", "analytics")
-    for shot, tone in (("shelf", "dark"), ("ender", "light"), ("log", "light"), ("detail-vase", "dark"), ("detail-planter", "light"), ("detail-curves", "dark"),
-                       ("queue", "dark"), ("schedule", "light"), ("breakdown", "dark"), ("telemetry", "dark"), ("system", "light"), ("spoolman", "light")):
+    for shot, tone in (("shelf", "dark"), ("ender", "light"), ("log", "light"), ("detail-vase", "dark"), ("detail-curves", "dark"),
+                       ("queue", "dark"), ("schedule", "light"), ("breakdown", "dark"), ("telemetry", "dark"), ("system", "light")):
         card(shot, shot, tone)
     phones("phones", [("printer", "dark"), ("log", "light"), ("detail-planter", "dark"), ("analytics", "light")], "dark")
