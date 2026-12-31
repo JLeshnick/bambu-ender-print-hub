@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="429" height="588" viewBox="0 0 429 588">
+<defs>
+<linearGradient id="body" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#363d48"/><stop offset=".12" stop-color="#2b3038"/><stop offset=".88" stop-color="#2b3038"/><stop offset="1" stop-color="#21252c"/></linearGradient>
+<linearGradient id="metal" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c9d1db"/><stop offset=".5" stop-color="#9aa4b2"/><stop offset="1" stop-color="#69727f"/></linearGradient>
+<linearGradient id="beam" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#525c69"/><stop offset="1" stop-color="#333a45"/></linearGradient>
+<linearGradient id="spool" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#99a3b0"/><stop offset=".4" stop-color="#dfe4ea"/><stop offset="1" stop-color="#8d97a5"/></linearGradient>
+</defs>
+<rect x="211" y="63" width="14" height="94" rx="3" fill="#3a414c" stroke="#59626f" stroke-width="2"/>
+<rect x="226" y="70" width="72" height="10" rx="3" fill="url(#metal)"/>
+<rect x="239" y="23" width="44" height="112" rx="5" fill="url(#spool)" stroke="#8e98a6" stroke-width="2"/>
+<polyline points="245.6,26 245.6,132" stroke-linecap="round" fill="none" stroke="#a3adba" stroke-width="1"/>
+<polyline points="253.2,26 253.2,132" stroke-linecap="round" fill="none" stroke="#a3adba" stroke-width="1"/>
+<polyline points="260.8,26 260.8,132" stroke-linecap="round" fill="none" stroke="#a3adba" stroke-width="1"/>
+<polyline points="268.4,26 268.4,132" stroke-linecap="round" fill="none" stroke="#a3adba" stroke-width="1"/>
+<polyline points="276,26 276,132" stroke-linecap="round" fill="none" stroke="#a3adba" stroke-width="1"/>
+<rect x="232" y="14" width="7" height="130" rx="2" fill="#646e7b"/>
+<rect x="283" y="14" width="7" height="130" rx="2" fill="#646e7b"/>
+<rect x="61" y="157" width="26" height="394" rx="2" fill="url(#body)" stroke="#59626f" stroke-width="2"/>
+<rect x="341" y="157" width="26" height="394" rx="2" fill="url(#body)" stroke="#59626f" stroke-width="2"/>
+<rect x="57" y="155" width="314" height="14" rx="2" fill="url(#beam)" stroke="#59626f" stroke-width="2"/>
+<rect x="79" y="549" width="268" height="32" rx="4" fill="#252b36" stroke="#59626f" stroke-width="2"/>
+<rect x="160" y="520" width="106" height="30" rx="3" fill="#1d222a"/>
+<rect x="98" y="522" width="40" height="10" rx="4" fill="#b4473f"/>
+<rect x="290" y="522" width="40" height="10" rx="4" fill="#b4473f"/>
+<polygon points="108,462 318,462 336,508 90,508" stroke-linejoin="round" fill="#30363f" stroke="#59626f" stroke-width="2"/>
+<rect x="90" y="508" width="246" height="9" rx="2" fill="#5b636f"/>
+<rect x="41" y="291" width="360" height="13" rx="2" fill="url(#beam)" stroke="#59626f" stroke-width="2"/>
+<rect x="17" y="277" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
+<rect x="363" y="277" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
+<path d="M261 136C261 202 318 202 318 270" stroke-linecap="round" fill="none" stroke="#dfe5ec" stroke-width="1.8"/>
+<rect x="300" y="270" width="36" height="47" rx="4" fill="#39414d" stroke="#76808e" stroke-width="2"/>
+<circle cx="323" cy="296" r="10" fill="#1b1f26" stroke="#76808e" stroke-width="1"/>
+<polygon points="312,318 324,318 320,327 316,327" stroke-linejoin="round" fill="#c08a4a"/>
+<rect x="313" y="448" width="100" height="111" rx="6" fill="#0d1015" stroke="#59626f" stroke-width="2"/>
+</svg>

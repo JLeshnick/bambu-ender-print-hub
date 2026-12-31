@@ -54,13 +54,13 @@ import {
   updateRichSpoolCache,
 } from "../core/spool-shelf-shared.js";
 
-const X2D_CLOSED_IMG_URL = new URL("../assets/x2d-ams-closed.webp", import.meta.url).href;
-const X2D_OPEN_IMG_URL = new URL("../assets/x2d-ams-open.webp", import.meta.url).href;
+const X2D_CLOSED_IMG_URL = new URL("../assets/x2d-ams-closed.svg", import.meta.url).href;
+const X2D_OPEN_IMG_URL = new URL("../assets/x2d-ams-open.svg", import.meta.url).href;
 const IS_DEV_BUNDLE = import.meta.url.includes("/bambu-hub-dev/");
-const CHAMBER_EMPTY_URL = new URL("../assets/chamber-empty.webp", import.meta.url).href;
-const CHAMBER_HEAD_URL = new URL("../assets/chamber-toolhead.webp", import.meta.url).href;
+const CHAMBER_EMPTY_URL = new URL("../assets/chamber-empty.svg", import.meta.url).href;
+const CHAMBER_HEAD_URL = new URL("../assets/chamber-toolhead.svg", import.meta.url).href;
 const CHAMBER_Z_URLS = [0, 1, 2, 3, 4, 5].map(
-  (i) => new URL(`../assets/chamber-z-${i}.webp`, import.meta.url).href
+  (i) => new URL(`../assets/chamber-z-${i}.svg`, import.meta.url).href
 );
 try {
   const _p1 = new Image(); _p1.src = X2D_CLOSED_IMG_URL;

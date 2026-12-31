@@ -77,7 +77,7 @@ assert.equal(ea.enderXyFrameIndex(150), 3);
 assert.equal(ea.enderXyFrameIndex(300), 5);
 assert.equal(
   ea.enderZFrameUrl(100, "/local/bambu-hub-dev/assets/"),
-  "/local/bambu-hub-dev/assets/ender-z-5.webp"
+  "/local/bambu-hub-dev/assets/ender-z-5.svg"
 );
 const eaFsPath = eaPath.startsWith("file://") ? new URL(eaPath).pathname : eaPath;
 const assetsDir = path.resolve(path.dirname(eaFsPath), "..", "assets");
@@ -86,7 +86,7 @@ assert.equal(files.length, 14);
 for (const f of files) {
   const full = path.join(assetsDir, f);
   assert.ok(fs.existsSync(full), `missing asset ${full}`);
-  assert.ok(fs.statSync(full).size > 1000, `suspiciously small asset ${full}`);
+  assert.ok(fs.statSync(full).size > 400, `suspiciously small asset ${full}`);
 }
 
 

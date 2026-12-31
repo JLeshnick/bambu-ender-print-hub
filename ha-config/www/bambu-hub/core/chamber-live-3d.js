@@ -95,8 +95,8 @@ function ensureScene(THREE) {
     preserveDrawingBuffer: true,
     powerPreference: "low-power",
   });
+  _renderer.setPixelRatio(2); // crisp on high-density screens
   _renderer.setSize(CANVAS_W, CANVAS_H, false);
-  _renderer.setPixelRatio(1);
   _renderer.setClearColor(0x000000, 0);
 
   _scene = new THREE.Scene();

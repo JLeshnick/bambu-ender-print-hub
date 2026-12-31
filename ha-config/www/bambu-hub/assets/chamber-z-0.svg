@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="442" height="588" viewBox="0 0 442 588">
+<defs>
+<linearGradient id="metal" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c9d1db"/><stop offset=".5" stop-color="#9aa4b2"/><stop offset="1" stop-color="#69727f"/></linearGradient>
+<linearGradient id="part" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#f79a45"/><stop offset=".6" stop-color="#f08a35"/><stop offset="1" stop-color="#cf6d1d"/></linearGradient>
+</defs>
+<rect x="0" y="0" width="442" height="588" rx="0" fill="#1b1f26"/>
+<rect x="27" y="177" width="388" height="382" rx="6" fill="#20252d" stroke="#2c323c" stroke-width="2"/>
+<polyline points="14,180 14,575" stroke-linecap="round" fill="none" stroke="#4b5563" stroke-width="5"/>
+<polyline points="428,180 428,575" stroke-linecap="round" fill="none" stroke="#4b5563" stroke-width="5"/>
+<rect x="0" y="40" width="442" height="8" rx="0" fill="url(#metal)"/>
+<rect x="0" y="109" width="442" height="8" rx="0" fill="url(#metal)"/>
+<rect x="31" y="192.54" width="384" height="18" rx="4" fill="#5b636f" stroke="#59626f" stroke-width="2"/>
+<rect x="22" y="211.54" width="402" height="14" rx="3" fill="#343b46"/>
+<rect x="126" y="179.54" width="190" height="12" rx="0" fill="url(#part)"/>
+<rect x="126" y="179.54" width="8" height="12" rx="0" fill="#ffb066"/>
+<polyline points="126,179.54 316,179.54" stroke-linecap="round" fill="none" stroke="#ffb066" stroke-width="2"/>
+</svg>

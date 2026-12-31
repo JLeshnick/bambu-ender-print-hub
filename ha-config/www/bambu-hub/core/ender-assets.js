@@ -7,30 +7,30 @@
 export const ENDER_BED_MM = Object.freeze({ x: 300, y: 300, z: 300 });
 
 export const ENDER_ASSETS = Object.freeze({
-  empty: Object.freeze({ file: "ender-empty.webp", w: 419, h: 588 }),
-  toolhead: Object.freeze({ file: "ender-toolhead.webp", w: 201, h: 180 }),
+  empty: Object.freeze({ file: "ender-empty.svg", w: 419, h: 588 }),
+  toolhead: Object.freeze({ file: "ender-toolhead.svg", w: 201, h: 180 }),
   xy: Object.freeze({
     w: 429,
     h: 588,
     frames: Object.freeze([
-      "ender-xy-0.webp",
-      "ender-xy-1.webp",
-      "ender-xy-2.webp",
-      "ender-xy-3.webp",
-      "ender-xy-4.webp",
-      "ender-xy-5.webp",
+      "ender-xy-0.svg",
+      "ender-xy-1.svg",
+      "ender-xy-2.svg",
+      "ender-xy-3.svg",
+      "ender-xy-4.svg",
+      "ender-xy-5.svg",
     ]),
   }),
   z: Object.freeze({
     w: 420,
     h: 588,
     frames: Object.freeze([
-      "ender-z-0.webp",
-      "ender-z-1.webp",
-      "ender-z-2.webp",
-      "ender-z-3.webp",
-      "ender-z-4.webp",
-      "ender-z-5.webp",
+      "ender-z-0.svg",
+      "ender-z-1.svg",
+      "ender-z-2.svg",
+      "ender-z-3.svg",
+      "ender-z-4.svg",
+      "ender-z-5.svg",
     ]),
   }),
 });
