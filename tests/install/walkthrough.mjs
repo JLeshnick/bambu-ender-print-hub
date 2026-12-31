@@ -60,11 +60,11 @@ async function openMarketplace() {
 async function install(query, card, slug) {
   await openMarketplace();
   await shot(`${slug}-0-marketplace`);
-  const search = page.getByRole("textbox").or(page.getByRole("searchbox")).first();
+  const search = page.getByPlaceholder(/^search \d+/i);
   await search.fill(query);
   await wait(3000);
   await shot(`${slug}-1-search`);
-  await page.getByText(card, { exact: true }).first().click();
+  await page.getByRole("button", { name: card, exact: true }).first().click();
   await wait(3000);
   await shot(`${slug}-2-detail`);
   await btn(/^install$/i).click();
@@ -116,10 +116,11 @@ if (part === "first") {
   await step("marketplace consent", async () => {
     await openMarketplace();
     await shot("mp-1-consent");
-    const box = page.getByRole("checkbox").first();
-    if (await box.isVisible().catch(() => false)) await box.click();
-    await btn(/continue/i).click({ timeout: 5000 }).catch(() => {});
-    await wait(20000);
+    await page.getByText("I understand the risks and agree").click();
+    await wait(500);
+    await shot("mp-1-consent-ticked");
+    await btn(/^continue$/i).click();
+    await wait(3000);
     await shot("mp-2-browse");
   });
   await step("install Bambu Lab", () => install("Bambu Lab", "Bambu Lab", "bambu"), { required: false });
