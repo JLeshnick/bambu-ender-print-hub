@@ -92,9 +92,6 @@ if (part === "first") {
   await step("home", async () => {
     await wait(6000);
     await shot("ha-4-home");
-    const token = await ws({ type: "auth/long_lived_access_token", client_name: "print-hub", lifespan: 3650 });
-    fs.writeFileSync("/tmp/ha_token", token, { mode: 0o600 });
-    console.log("::add-mask::" + token);
     await ws({ type: "config/core/update", unit_system: "us_customary" });
   });
   await step("settings page", async () => {
@@ -144,8 +141,18 @@ if (part === "first") {
     await btn(/create token/i).click();
     await wait(1500);
     await page.getByRole("textbox").last().fill("print-hub");
+    await wait(500);
     await shot("token-2-name");
+    await btn(/^cancel$/i).click();
   }, { required: false });
+}
+
+if (part === "first") {
+  await step("create token", async () => {
+    const token = await ws({ type: "auth/long_lived_access_token", client_name: "print-hub", lifespan: 3650 });
+    console.log("::add-mask::" + token);
+    fs.writeFileSync("/tmp/ha_token", token, { mode: 0o600 });
+  });
 }
 
 if (part === "states") {
@@ -181,9 +188,9 @@ if (part === "dashboard") {
     await page.goto(`http://${HOST}:7912`);
     await wait(5000);
     await shot("spoolman-1-home");
-    await page.goto(`http://${HOST}:7912/spool`);
-    await wait(4000);
-    await shot("spoolman-2-spools");
+    await btn(/add spools/i).click();
+    await wait(3000);
+    await shot("spoolman-2-add");
   }, { required: false });
   await step("spoolmansync", async () => {
     await page.goto(`http://${HOST}:3000`);
@@ -191,7 +198,27 @@ if (part === "dashboard") {
     await shot("sync-1-home");
     await page.goto(`http://${HOST}:3000/settings`);
     await wait(4000);
-    await shot("sync-2-settings", { fullPage: true });
+    await shot("sync-2-settings");
+    await page.getByPlaceholder("http://homeassistant.local:8123").fill(BASE);
+    await btn(/connect with home assistant/i).click();
+    await wait(6000);
+    await shot("sync-3-authorize");
+    if (page.url().startsWith(BASE)) {
+      await field(/^username/i).fill("alex", { timeout: 5000 }).catch(() => {});
+      await field(/^password/i).fill("install-test-only", { timeout: 5000 }).catch(() => {});
+      await btn(/^(log in|authorize|allow)/i).click();
+      await wait(8000);
+    }
+    await shot("sync-4-ha-connected");
+    await page.goto(`http://${HOST}:3000/settings`);
+    await wait(3000);
+    await page.getByPlaceholder("http://localhost:7912").fill("http://spoolman:8000");
+    await page.getByRole("button", { name: "Connect", exact: true }).last().click();
+    await wait(4000);
+    await shot("sync-5-both-connected");
+    await page.goto(`http://${HOST}:3000`);
+    await wait(4000);
+    await shot("sync-6-dashboard");
   }, { required: false });
 }
 

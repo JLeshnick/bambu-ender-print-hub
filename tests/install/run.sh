@@ -67,12 +67,19 @@ git add -A && git commit -q -m "Configure my printers" && git push -q
 crontab ops/crontab.txt
 done_step
 
-step "Dashboard and spools in the browser"
+step "Real print on the virtual Ender"
 python3 "$HERE/seed_spools.py"
+python3 "$HERE/test_print.py" "http://$IP:7125" files/db/prints.db
+done_step
+
+step "First backup"
+./backup-3dprints.sh | tee "$SHOTS/backup.txt"
+done_step
+
+step "Dashboard in the browser"
 node "$HERE/walkthrough.mjs" dashboard
 done_step
 
 step "Health check"
 ./verify-stack.sh | tee "$SHOTS/verify.txt"
-./backup-3dprints.sh | tee "$SHOTS/backup.txt"
 done_step

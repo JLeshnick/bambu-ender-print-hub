@@ -34,7 +34,7 @@ OFF_LINE = "  initial_state: false  # set by setup.py: printer not installed\n"
 SHARED_AUTOMATIONS = {"x2d_urgent_backup_stale", "x2d_urgent_stack_health_alert", "x2d_low_spool_alert"}
 AMS_TAB = {
     "key": "spoolmansync",
-    "label": "AMS Sync (Advanced)",
+    "label": "AMS Sync",
     "title": "SpoolmanSync (AMS \u2194 Spoolman)",
     "lan_port": 3000,
     "ts_port": 8445,

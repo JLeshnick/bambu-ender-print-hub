@@ -209,7 +209,7 @@
   condition:
     - condition: template
       value_template: >-
-        {{ states('sensor.stack_backup_status') not in ['OK', 'unknown'] }}
+        {{ states('sensor.stack_backup_status') not in ['OK', 'unknown', 'Unknown'] }}
   action:
     - service: shell_command.notify_discord_alert
       data:
