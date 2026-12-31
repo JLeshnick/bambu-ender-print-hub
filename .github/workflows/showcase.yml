@@ -1,0 +1,33 @@
+name: README screenshots
+
+# Builds a demo install full of sample data and photographs every screen.
+# Download the "showcase" artifact, then run dev/showcase/frame.py on it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: ${{ github.repository == 'JLeshnick/bambu-ender-print-hub' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: |
+          pip install --quiet pillow
+          npm install --no-save --no-audit --no-fund playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - run: bash dev/showcase/run.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: showcase
+          path: /tmp/showcase
+          retention-days: 7

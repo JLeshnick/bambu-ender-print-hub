@@ -3173,11 +3173,17 @@ def _slot_key_from_entity_or_uid(eid: str, uid: str) -> str | None:
 
 
 def _fetch_spoolman_state() -> dict:
-    if BAMBU_ENABLED:
-        printers_data = _spoolmansync_request("GET", "/api/printers")
-        spools_data = _spoolmansync_request("GET", "/api/spools")
-    else:
-        # No AMS means no SpoolmanSync: read the inventory straight from Spoolman.
+    synced = BAMBU_ENABLED
+    if synced:
+        try:
+            printers_data = _spoolmansync_request("GET", "/api/printers")
+            spools_data = _spoolmansync_request("GET", "/api/spools")
+        except urllib.error.HTTPError as exc:
+            if exc.code != 400:  # 400 = SpoolmanSync is running but not connected yet
+                raise
+            synced = False
+    if not synced:
+        # No AMS, or SpoolmanSync not set up yet: read the inventory straight from Spoolman.
         printers_data = {}
         spools_data = {"spools": _spoolman_request("GET", "/api/v1/spool")}
     trays: dict[str, dict] = {}

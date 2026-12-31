@@ -1,56 +1,68 @@
 #!/usr/bin/env python3
-"""Draw the printer illustrations in ha-config/www/bambu-hub/assets/.
+"""Draw the printer illustrations in ha-config/www/bambu-hub/assets/ as SVG.
 
-These are original schematic drawings, not manufacturer artwork. Sizes and anchor points
-match the overlay coordinates in cards/ams-graphic.js and cards/ender-card.js, so keep
-them if you restyle anything. To use your own pictures, replace the .webp files with
-images of the same pixel size.
+These are original schematic drawings, not manufacturer artwork. Being vector graphics they
+stay sharp at any size and weigh a few kilobytes each. Sizes and anchor points match the
+overlay coordinates in cards/ams-graphic.js and cards/ender-card.js, so keep them if you
+restyle anything.
 
-Usage: pip install pillow && python3 dev/make_art.py
+Usage: python3 dev/make_art.py
 """
 from pathlib import Path
 
-from PIL import Image, ImageDraw
-
 OUT = Path(__file__).resolve().parent.parent / "ha-config/www/bambu-hub/assets"
-SS = 3  # supersampling
-BODY, BODY_HI, EDGE = "#2b3038", "#3a414c", "#59626f"
-DARK, GLASS, METAL = "#14171c", "#1b1f26", "#9aa4b2"
-BED, PART, PART_HI = "#5b636f", "#f08a35", "#ffb066"
+BODY, BODY_HI, EDGE = "url(#body)", "#3a414c", "#59626f"
+DARK, GLASS, METAL = "#14171c", "#1b1f26", "url(#metal)"
+BED, PART, PART_HI = "#5b636f", "url(#part)", "#ffb066"
+DEFS = """<defs>
+<linearGradient id="body" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#363d48"/><stop offset=".12" stop-color="#2b3038"/><stop offset=".88" stop-color="#2b3038"/><stop offset="1" stop-color="#21252c"/></linearGradient>
+<linearGradient id="metal" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c9d1db"/><stop offset=".5" stop-color="#9aa4b2"/><stop offset="1" stop-color="#69727f"/></linearGradient>
+<linearGradient id="part" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#f79a45"/><stop offset=".6" stop-color="#f08a35"/><stop offset="1" stop-color="#cf6d1d"/></linearGradient>
+<linearGradient id="beam" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#525c69"/><stop offset="1" stop-color="#333a45"/></linearGradient>
+<linearGradient id="head" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#eef1f5"/><stop offset="1" stop-color="#c3cad4"/></linearGradient>
+<linearGradient id="spool" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#99a3b0"/><stop offset=".4" stop-color="#dfe4ea"/><stop offset="1" stop-color="#8d97a5"/></linearGradient>
+<linearGradient id="glass" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#aab6c5" stop-opacity=".55"/><stop offset=".5" stop-color="#7886980" stop-opacity=".38"/><stop offset="1" stop-color="#788698" stop-opacity=".30"/></linearGradient>
+</defs>""".replace("#7886980", "#788698")
+
+
+def n(v):
+    return f"{v:.2f}".rstrip("0").rstrip(".")
 
 
 class Canvas:
     def __init__(self, w, h):
-        self.size = (w, h)
-        self.im = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
-        self.d = ImageDraw.Draw(self.im)
+        self.w, self.h, self.items = w, h, []
 
-    def _s(self, pts):
-        return [tuple(v * SS for v in p) for p in pts]
+    def _add(self, tag, fill, line, w, **attrs):
+        a = " ".join(f'{k.replace("_", "-")}="{n(v) if isinstance(v, (int, float)) else v}"' for k, v in attrs.items())
+        stroke = f' stroke="{line}" stroke-width="{n(w)}"' if line else ""
+        self.items.append(f'<{tag} {a} fill="{fill or "none"}"{stroke}/>')
 
     def box(self, x0, y0, x1, y1, fill=None, line=None, r=0, w=2):
-        self.d.rounded_rectangle([x0 * SS, y0 * SS, x1 * SS, y1 * SS], r * SS, fill, line, w * SS if line else 0)
+        i = w / 2 if line else 0  # keep the outline inside the box
+        self._add("rect", fill, line, w, x=x0 + i, y=y0 + i, width=x1 - x0 - 2 * i, height=max(0.1, y1 - y0 - 2 * i), rx=r)
 
     def poly(self, pts, fill, line=None, w=2):
-        self.d.polygon(self._s(pts), fill)
-        if line:
-            self.d.line(self._s(pts + pts[:1]), line, w * SS, joint="curve")
+        self._add("polygon", fill, line, w, points=" ".join(f"{n(x)},{n(y)}" for x, y in pts), stroke_linejoin="round")
 
     def line(self, pts, fill, w=2):
-        self.d.line(self._s(pts), fill, int(w * SS), joint="curve")
+        self._add("polyline", None, fill, w, points=" ".join(f"{n(x)},{n(y)}" for x, y in pts), stroke_linecap="round")
+
+    def curve(self, d, color, w):
+        self._add("path", None, color, w, d=d, stroke_linecap="round")
 
     def dot(self, cx, cy, r, fill=None, line=None, w=2):
-        self.d.ellipse([(cx - r) * SS, (cy - r) * SS, (cx + r) * SS, (cy + r) * SS], fill, line, w * SS if line else 0)
+        self._add("circle", fill, line, w, cx=cx, cy=cy, r=r)
 
-    def glass(self, x0, y0, x1, y1, rgba, line, r=10):
-        """Translucent panel, blended so whatever is behind stays visible."""
-        layer = Image.new("RGBA", self.im.size, (0, 0, 0, 0))
-        ImageDraw.Draw(layer).rounded_rectangle([x0 * SS, y0 * SS, x1 * SS, y1 * SS], r * SS, rgba, line, 3 * SS)
-        self.im.alpha_composite(layer)
-        self.d = ImageDraw.Draw(self.im)
+    def glass(self, x0, y0, x1, y1, r=10):
+        self.box(x0, y0, x1, y1, "url(#glass)", "#7b8797", r, 3)
 
     def save(self, name):
-        self.im.resize(self.size, Image.LANCZOS).save(OUT / name, "WEBP", quality=88, method=6)
+        body = "\n".join(self.items)
+        used = "\n".join(ln for ln in DEFS.splitlines() if "id=" not in ln or f'url(#{ln.split(chr(34))[1]})' in body)
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" '
+               f'viewBox="0 0 {self.w} {self.h}">\n{used}\n{body}\n</svg>\n')
+        (OUT / name).write_text(svg, encoding="utf-8", newline="\n")
 
 
 def tower(c, cx, base, width, height, frac):
@@ -74,8 +86,7 @@ def chamber(c, x, y, bed_y=None, frac=None):
     for lx in (x + 14, x + 428):
         c.line([(lx, y + 180), (lx, y + 575)], "#4b5563", 5)
     for ry in (y + 44, y + 113):
-        c.line([(x, ry), (x + 442, ry)], METAL, 8)
-        c.line([(x, ry - 2), (x + 442, ry - 2)], "#d5dbe3", 2)
+        c.box(x, ry - 4, x + 442, ry + 4, METAL)
     if bed_y is not None:
         c.box(x + 30, y + bed_y, x + 416, y + bed_y + 20, BED, EDGE, 4)
         c.box(x + 22, y + bed_y + 20, x + 424, y + bed_y + 34, "#343b46", None, 3)
@@ -84,7 +95,7 @@ def chamber(c, x, y, bed_y=None, frac=None):
 
 
 def toolhead(c, x, y):
-    c.box(x + 10, y, x + 96, y + 128, "#d7dce3", "#a7b0bd", 12)
+    c.box(x + 10, y, x + 96, y + 128, "url(#head)", "#a7b0bd", 12)
     c.dot(x + 53, y + 78, 27, "#1f242c", "#7b8594", 3)
     c.dot(x + 53, y + 78, 9, "#4b5563")
     c.box(x + 16, y + 128, x + 90, y + 156, "#343b46", None, 5)
@@ -96,10 +107,10 @@ def enclosed_printer(lid_open):
     c = Canvas(1050, 1400)
     # Lid
     if lid_open:
-        c.glass(262, 64, 786, 412, (120, 134, 152, 92), "#6b7685", 12)
+        c.glass(262, 64, 786, 412, 12)
         c.box(500, 42, 546, 72, METAL, None, 10)
     else:
-        c.glass(248, 252, 800, 412, (120, 134, 152, 130), "#6b7685", 26)
+        c.glass(248, 252, 800, 412, 26)
         c.box(500, 398, 548, 414, METAL, None, 5)
     # Filament changer
     c.box(230, 412, 818, 588, BODY, EDGE, 10, 3)
@@ -118,9 +129,9 @@ def enclosed_printer(lid_open):
     c.box(752, 960, 766, 1030, METAL, None, 6)
     # External spool arm
     c.box(831, 610, 842, 786, BODY_HI, EDGE, 3)
-    c.box(842, 688, 994, 726, "#404854", EDGE, 5)
+    c.box(842, 688, 994, 726, "url(#beam)", EDGE, 5)
     c.box(986, 680, 996, 734, "#59626f", None, 3)
-    c.save("x2d-ams-open.webp" if lid_open else "x2d-ams-closed.webp")
+    c.save("x2d-ams-open.svg" if lid_open else "x2d-ams-closed.svg")
 
 
 def ender_head(c, cx, cy):
@@ -137,7 +148,7 @@ def ender(w, right, name, gantry_y=290, head_x=None, frac=None):
     # Spool and holder
     c.box(X(200), 62, X(216), 158, BODY_HI, EDGE, 3)
     c.box(X(216), 70, X(288), 80, METAL, None, 3)
-    c.box(X(228), 22, X(274), 136, "#c3cad4", "#8e98a6", 5)
+    c.box(X(228), 22, X(274), 136, "url(#spool)", "#8e98a6", 5)
     for i in range(1, 6):
         c.line([(X(228) + i * 7.6, 26), (X(228) + i * 7.6, 132)], "#a3adba", 1)
     c.box(X(222), 14, X(229), 144, "#646e7b", None, 2)
@@ -145,7 +156,7 @@ def ender(w, right, name, gantry_y=290, head_x=None, frac=None):
     # Frame
     for x0 in (50, 330):
         c.box(X(x0), 156, X(x0 + 28), 552, BODY, EDGE, 2)
-    c.box(X(46), 154, X(362), 170, BODY_HI, EDGE, 2)
+    c.box(X(46), 154, X(362), 170, "url(#beam)", EDGE, 2)
     # Base and bed
     c.box(X(68), 548, X(338), 582, "#252b36", EDGE, 4)
     c.box(X(150), 520, X(256), 550, "#1d222a", None, 3)
@@ -156,12 +167,13 @@ def ender(w, right, name, gantry_y=290, head_x=None, frac=None):
     if frac is not None:
         tower(c, X(203), 494, 120, 200, frac)
     # Gantry
-    c.box(X(30), gantry_y, X(392), gantry_y + 15, "#404854", EDGE, 2)
+    c.box(X(30), gantry_y, X(392), gantry_y + 15, "url(#beam)", EDGE, 2)
     c.box(X(6), gantry_y - 14, X(56), gantry_y + 28, "#323a46", EDGE, 5)
     c.box(X(352), gantry_y - 14, X(402), gantry_y + 28, "#323a46", EDGE, 5)
     if head_x is not None:
         hx = X(head_x)
-        c.line([(X(251), 136), (X(251) * 0.7 + hx * 0.3, 190), (hx, gantry_y - 22)], "#dfe5ec", 1.4)
+        mid = (136 + gantry_y - 22) / 2
+        c.curve(f"M{n(X(251))} 136C{n(X(251))} {n(mid)} {n(hx)} {n(mid)} {n(hx)} {n(gantry_y - 20)}", "#aab4c1", 1.8)
         ender_head(c, hx, gantry_y + 6)
     # Screen
     c.box(X(302), 447, X(404), 560, "#0d1015", "#59626f", 6)
@@ -175,27 +187,27 @@ def main():
 
     c = Canvas(442, 588)
     chamber(c, 0, 0)
-    c.save("chamber-empty.webp")
+    c.save("chamber-empty.svg")
     for i in range(6):
         c = Canvas(442, 588)
         frac = (i + 0.2) / 5.2
         chamber(c, 0, 0, bed_y=180 + 300 * frac, frac=frac)
-        c.save(f"chamber-z-{i}.webp")
+        c.save(f"chamber-z-{i}.svg")
     c = Canvas(106, 171)
     toolhead(c, 0, 0)
-    c.save("chamber-toolhead.webp")
+    c.save("chamber-toolhead.svg")
 
-    ender(419, 416, "ender-empty.webp", gantry_y=254)
+    ender(419, 416, "ender-empty.svg", gantry_y=254)
     c = Canvas(201, 180)
     c.box(28, 10, 168, 142, "#39414d", "#76808e", 12, 4)
     c.dot(112, 76, 38, "#1b1f26", "#76808e", 4)
     c.dot(112, 76, 10, "#4b5563")
     c.poly([(76, 142), (120, 142), (104, 174), (92, 174)], "#c08a4a")
-    c.save("ender-toolhead.webp")
+    c.save("ender-toolhead.svg")
     for i in range(6):
-        ender(429, 426, f"ender-xy-{i}.webp", head_x=98 + i * 42)
+        ender(429, 426, f"ender-xy-{i}.svg", head_x=98 + i * 42)
         frac = (i + 0.2) / 5.2
-        ender(420, 417, f"ender-z-{i}.webp", gantry_y=round(456 - 200 * frac), head_x=203, frac=frac)
+        ender(420, 417, f"ender-z-{i}.svg", gantry_y=round(456 - 200 * frac), head_x=203, frac=frac)
 
 
 if __name__ == "__main__":

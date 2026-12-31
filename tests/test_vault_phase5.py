@@ -17,6 +17,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -817,6 +818,22 @@ class TestCommit3SpoolAssign(unittest.TestCase):
         self.assertEqual(code, 502, res)
         self.assertEqual(self.env.stub.trays["tray_2"], 2, f"Expected #2 restored to tray_2, got {self.env.stub.trays}")
         self.assertIsNone(self.env.stub.ender_spool_id)
+
+    def test_spool_list_falls_back_to_spoolman_until_spoolmansync_is_connected(self):
+        """A new install lists its spools even though SpoolmanSync still answers 400 (not configured)."""
+        real = self.env.mod._spoolmansync_request
+
+        def not_configured(method, path, *a, **k):
+            raise urllib.error.HTTPError(path, 400, "Not configured", {}, None)
+
+        self.env.mod._spoolmansync_request = not_configured
+        try:
+            with mock.patch.object(self.env.mod, "_spoolman_request", return_value=[{"id": 9, "remaining_weight": 500, "filament": {"id": 1, "name": "Demo"}}]):
+                state = self.env.mod._fetch_spoolman_state()
+        finally:
+            self.env.mod._spoolmansync_request = real
+        self.assertIn(9, [s["id"] for s in state["spools"]])
+        self.assertEqual(state["trays"], {})
 
     def test_vault6_ha_503_and_unavailable_fail_closed(self):
         """VAULT-6: HA 503 blocks swap with 503; unavailable allows override_offline."""

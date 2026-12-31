@@ -12,7 +12,7 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
-  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
   ".jpg": "image/jpeg",
 };
 
@@ -114,6 +114,27 @@ try {
     return Boolean(b?.shadowRoot?.querySelector(".bh-global-alert"));
   });
   if (!hasAlert) throw new Error("Global alert banner did not render when simulated alerts enabled");
+
+  // The print in the chamber must grow while a job runs, not stay at the stage it was opened at
+  const chamberStages = await page.evaluate(async () => {
+    window.__bambuHarness.setAlerts(false);
+    window.__bambuHarness.setView("overview");
+    await new Promise((r) => setTimeout(r, 200));
+    const hub = document.querySelector("bambu-printer-hub-v4");
+    const ams = hub.shadowRoot.querySelector("bambu-ams-graphic-v4");
+    const p = ams._prefix;
+    const at = async (pct) => {
+      const o = hub._hass;
+      hub.hass = { ...o, states: { ...o.states, [`sensor.${p}_print_status`]: { state: "running" }, [`sensor.${p}_print_progress`]: { state: String(pct) } } };
+      await new Promise((r) => setTimeout(r, 120));
+      return ams.shadowRoot.getElementById("x2d-anim-z")?.getAttribute("href")?.split("/").pop() || "missing";
+    };
+    return [await at(10), await at(60), await at(95)];
+  });
+  if (new Set(chamberStages).size !== 3 || chamberStages.includes("missing")) {
+    throw new Error(`Chamber print did not grow with progress: ${chamberStages.join(", ")}`);
+  }
+  await page.evaluate(() => window.__bambuHarness.setAlerts(true));
 
   // Verify System Health Deploy dropdown opens cleanly via openCustomSelectMenu
   await page.evaluate(() => window.__bambuHarness.setView("system"));

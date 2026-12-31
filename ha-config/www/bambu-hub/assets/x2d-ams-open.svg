@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="1400" viewBox="0 0 1050 1400">
+<defs>
+<linearGradient id="body" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#363d48"/><stop offset=".12" stop-color="#2b3038"/><stop offset=".88" stop-color="#2b3038"/><stop offset="1" stop-color="#21252c"/></linearGradient>
+<linearGradient id="metal" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#c9d1db"/><stop offset=".5" stop-color="#9aa4b2"/><stop offset="1" stop-color="#69727f"/></linearGradient>
+<linearGradient id="beam" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#525c69"/><stop offset="1" stop-color="#333a45"/></linearGradient>
+<linearGradient id="head" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#eef1f5"/><stop offset="1" stop-color="#c3cad4"/></linearGradient>
+<linearGradient id="glass" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#aab6c5" stop-opacity=".55"/><stop offset=".5" stop-color="#788698" stop-opacity=".38"/><stop offset="1" stop-color="#788698" stop-opacity=".30"/></linearGradient>
+</defs>
+<rect x="263.5" y="65.5" width="521" height="345" rx="12" fill="url(#glass)" stroke="#7b8797" stroke-width="3"/>
+<rect x="500" y="42" width="46" height="30" rx="10" fill="url(#metal)"/>
+<rect x="231.5" y="413.5" width="585" height="173" rx="10" fill="url(#body)" stroke="#59626f" stroke-width="3"/>
+<rect x="268" y="430" width="514" height="152" rx="6" fill="#14171c"/>
+<rect x="297" y="447" width="58" height="52" rx="5" fill="#262c35" stroke="#3d4653" stroke-width="2"/>
+<rect x="298" y="502" width="56" height="70" rx="5" fill="#4a525e"/>
+<rect x="429" y="447" width="58" height="52" rx="5" fill="#262c35" stroke="#3d4653" stroke-width="2"/>
+<rect x="430" y="502" width="56" height="70" rx="5" fill="#4a525e"/>
+<rect x="562" y="447" width="58" height="52" rx="5" fill="#262c35" stroke="#3d4653" stroke-width="2"/>
+<rect x="563" y="502" width="56" height="70" rx="5" fill="#4a525e"/>
+<rect x="695" y="447" width="58" height="52" rx="5" fill="#262c35" stroke="#3d4653" stroke-width="2"/>
+<rect x="696" y="502" width="56" height="70" rx="5" fill="#4a525e"/>
+<rect x="220.5" y="605.5" width="609" height="745" rx="14" fill="url(#body)" stroke="#59626f" stroke-width="3"/>
+<rect x="240" y="1346" width="50" height="16" rx="3" fill="#1b1f26"/>
+<rect x="760" y="1346" width="50" height="16" rx="3" fill="#1b1f26"/>
+<rect x="269.5" y="705.5" width="511" height="593" rx="8" fill="#14171c" stroke="#454d59" stroke-width="3"/>
+<rect x="291" y="583" width="184" height="106" rx="9" fill="#0d1015" stroke="#59626f" stroke-width="2"/>
+<rect x="290" y="708" width="442" height="588" rx="0" fill="#1b1f26"/>
+<rect x="317" y="885" width="388" height="382" rx="6" fill="#20252d" stroke="#2c323c" stroke-width="2"/>
+<polyline points="304,888 304,1283" stroke-linecap="round" fill="none" stroke="#4b5563" stroke-width="5"/>
+<polyline points="718,888 718,1283" stroke-linecap="round" fill="none" stroke="#4b5563" stroke-width="5"/>
+<rect x="290" y="748" width="442" height="8" rx="0" fill="url(#metal)"/>
+<rect x="290" y="817" width="442" height="8" rx="0" fill="url(#metal)"/>
+<rect x="321" y="1109" width="384" height="18" rx="4" fill="#5b636f" stroke="#59626f" stroke-width="2"/>
+<rect x="312" y="1128" width="402" height="14" rx="3" fill="#343b46"/>
+<rect x="475" y="717" width="84" height="126" rx="12" fill="url(#head)" stroke="#a7b0bd" stroke-width="2"/>
+<circle cx="517" cy="794" r="27" fill="#1f242c" stroke="#7b8594" stroke-width="3"/>
+<circle cx="517" cy="794" r="9" fill="#4b5563"/>
+<rect x="480" y="844" width="74" height="28" rx="5" fill="#343b46"/>
+<polygon points="494,872 510,872 504,886 500,886" stroke-linejoin="round" fill="#c08a4a"/>
+<polygon points="524,872 540,872 534,886 530,886" stroke-linejoin="round" fill="#c08a4a"/>
+<rect x="752" y="960" width="14" height="70" rx="6" fill="url(#metal)"/>
+<rect x="832" y="611" width="9" height="174" rx="3" fill="#3a414c" stroke="#59626f" stroke-width="2"/>
+<rect x="843" y="689" width="150" height="36" rx="5" fill="url(#beam)" stroke="#59626f" stroke-width="2"/>
+<rect x="986" y="680" width="10" height="54" rx="3" fill="#59626f"/>
+</svg>

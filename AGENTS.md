@@ -35,6 +35,7 @@ Key files:
 - `backup-3dprints.sh` — nightly 5:30 AM zero-downtime backup using online `sqlite3.backup()` + `rclone copy` to `BACKUP_REMOTE` when set.
 - `setup.py` writes the per-install settings; `ops/bootstrap_ha.py` creates the dashboard on first install.
 - `docs/SETUP.md` is the install guide. `tests/install/` follows it on a clean machine in CI and saves fresh screenshots as an artifact; update both together.
+- `dev/showcase/` builds a demo install full of sample data and photographs it for the README (workflow "README screenshots", then `frame.py`).
 - `dev/make_art.py` draws the printer illustrations; `dev/harness.html?printers=ender` previews the dashboard offline.
 
 ## Verify and deploy (`deploy.sh` + `verify-stack.sh`)
