@@ -78,7 +78,7 @@ services:
       retries: 3
       start_period: 15s
     network_mode: host
-    user: "1000:1000"
+    user: "${STACK_UID:-1000}:${STACK_GID:-1000}"
     command: ["python3", "/app/server.py"]
     environment:
       TZ: ${TZ}
@@ -110,8 +110,8 @@ services:
     restart: unless-stopped
     mem_limit: 512m
     environment:
-      PUID: "1000"
-      PGID: "1000"
+      PUID: ${STACK_UID:-1000}
+      PGID: ${STACK_GID:-1000}
       TZ: ${TZ}
     ports:
       - "8384:8384"

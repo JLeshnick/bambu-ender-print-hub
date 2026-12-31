@@ -19,7 +19,15 @@ export function evaluateStackAlerts(hass, prefix = PREFIX_DEFAULT) {
   const bk = st("sensor.stack_backup_status");
   const bka = bk?.attributes || {};
   const bkState = bk?.state;
-  if (bk && bkState && bkState !== "OK" && bkState !== "unknown") {
+  if (bk && bkState === "Unknown") {
+    alerts.push({
+      level: "warn",
+      title: "NO BACKUP YET",
+      detail: "Run ./backup-3dprints.sh once on the Pi, then schedule it (setup guide, step 7).",
+      nav: "system",
+      navLabel: "System Tab ↗",
+    });
+  } else if (bk && bkState && bkState !== "OK" && bkState !== "unknown") {
     const errDetail = bka.gdrive_error ? `Drive error: ${bka.gdrive_error}` : `Last run: ${bka.last_run_local || "Unknown"} (${bka.age_hours ?? "?"}h ago)`;
     alerts.push({
       level: "err",

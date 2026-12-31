@@ -1,0 +1,49 @@
+name: Full install test
+
+# Follows the setup guide on a clean machine: real Home Assistant, Spoolman and Klipper.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["setup.py", "deploy.sh", "docker-compose.yml", "ops/**", "ha-config/**", "vault/**", "tests/install/**", ".github/workflows/install-test.yml"]
+  schedule:
+    - cron: "0 9 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [both, bambu, ender]
+    if: ${{ github.repository == 'JLeshnick/bambu-ender-print-hub' }} # only in the original repo
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.66.1
+          npx playwright install --with-deps chromium
+      - name: Follow the setup guide
+        run: bash tests/install/run.sh
+        env:
+          MODE: ${{ matrix.mode }}
+      - name: Container logs
+        if: failure()
+        run: |
+          cd ~/3dprint-stack && docker compose logs --tail 60 || true
+          docker logs --tail 40 printer || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: install-shots-${{ matrix.mode }}
+          path: /tmp/install-shots
+          retention-days: 7

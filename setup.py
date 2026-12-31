@@ -34,7 +34,7 @@ OFF_LINE = "  initial_state: false  # set by setup.py: printer not installed\n"
 SHARED_AUTOMATIONS = {"x2d_urgent_backup_stale", "x2d_urgent_stack_health_alert", "x2d_low_spool_alert"}
 AMS_TAB = {
     "key": "spoolmansync",
-    "label": "AMS Sync (Advanced)",
+    "label": "AMS Sync",
     "title": "SpoolmanSync (AMS \u2194 Spoolman)",
     "lan_port": 3000,
     "ts_port": 8445,
@@ -214,7 +214,7 @@ def main() -> int:
     prefix, moonraker, mainsail = old_prefix, site_value("moonrakerUrl"), site_value("mainsailUrl")
     if "bambu" in printers:
         if interactive and not args.bambu_prefix:
-            print("\nIn Home Assistant, open Developer tools > States and search 'print_status'.\n"
+            print("\nIn Home Assistant, open Settings > Tools > States and search 'print_status'.\n"
                   "Paste that whole entity ID, or press Enter to fill it in later by re-running this script.")
         prefix = ask(args.bambu_prefix, "Bambu entity prefix", old_prefix, parse_prefix, interactive)
     if "ender" in printers:
@@ -233,6 +233,8 @@ def main() -> int:
         origins.append(ha_url)
     write_env({
         "TZ": tz,
+        "STACK_UID": str(os.getuid() if hasattr(os, "getuid") else 1000),
+        "STACK_GID": str(os.getgid() if hasattr(os, "getgid") else 1000),
         "PRINTERS": ",".join(printers),
         "COMPOSE_PROFILES": ",".join((["bambu"] if "bambu" in printers else []) + (["sync"] if sync else [])),
         "PRINTER_PREFIX": prefix,
