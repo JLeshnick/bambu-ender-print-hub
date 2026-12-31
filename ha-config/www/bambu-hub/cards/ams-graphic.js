@@ -851,8 +851,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
   _stopDemo() {
     if (this._demoTimer) { clearInterval(this._demoTimer); this._demoTimer = null; }
     this._demoPrint = null;
-    this._lastRenderSig = "";
-    if (this._hass) this._render(true);
+    this._lastSig = "";
+    if (this._hass) this._render();
   }
 
   _startDemoPlayback(totalLayers) {
@@ -862,8 +862,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
     // ~10s smooth replay regardless of layer count (~60 steps @ 160ms)
     const step = Math.max(1, Math.ceil(tot / 60));
     this._demoPrint = { ...this._demoPrint, phase: "playing", totalLayers: tot, layer: 1, progress: 1 };
-    this._lastRenderSig = "";
-    if (this._hass) this._render(true);
+    this._lastSig = "";
+    if (this._hass) this._render();
     this._demoTimer = setInterval(() => {
       if (!this._demoPrint || this._demoPrint.phase !== "playing") {
         clearInterval(this._demoTimer);
@@ -878,8 +878,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       } else {
         this._demoPrint = { ...this._demoPrint, layer: nextL, progress: Math.round((nextL / tot) * 100) };
       }
-      this._lastRenderSig = "";
-      if (this._hass) this._render(true);
+      this._lastSig = "";
+      if (this._hass) this._render();
     }, 160);
   }
 
@@ -1646,8 +1646,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
           } else {
             this._demoPrint.phase = "error";
             this._demoPrint.err = info?.error || "No G-code";
-            this._lastRenderSig = "";
-            if (this._hass) this._render(true);
+            this._lastSig = "";
+            if (this._hass) this._render();
           }
         },
       });
@@ -1674,8 +1674,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
         filamentColors: activeCols,
         isFinished: Boolean(showFinishedPlate),
         onReady: () => {
-          this._lastRenderSig = "";
-          if (this._hass) this._render(true);
+          this._lastSig = "";
+          if (this._hass) this._render();
         },
       });
     }
@@ -1896,8 +1896,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
         const picked = opts.find((o) => o.value === val)?.meta || { id: val, name: "", colors: [] };
         if (this._demoTimer) { clearInterval(this._demoTimer); this._demoTimer = null; }
         this._demoPrint = { id: picked.id, name: picked.name, colors: picked.colors, phase: "loading", layer: 1, totalLayers: 100, progress: 0 };
-        this._lastRenderSig = "";
-        if (this._hass) this._render(true);
+        this._lastSig = "";
+        if (this._hass) this._render();
       });
     });
     this.shadowRoot.getElementById("btn-close-shelf")?.addEventListener("click", (ev) => {
