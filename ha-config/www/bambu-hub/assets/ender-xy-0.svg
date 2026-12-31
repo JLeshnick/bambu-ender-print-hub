@@ -27,7 +27,7 @@
 <rect x="41" y="291" width="360" height="13" rx="2" fill="url(#beam)" stroke="#59626f" stroke-width="2"/>
 <rect x="17" y="277" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
 <rect x="363" y="277" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
-<path d="M261 136C261 202 108 202 108 270" stroke-linecap="round" fill="none" stroke="#dfe5ec" stroke-width="1.8"/>
+<path d="M261 136C261 202 108 202 108 270" stroke-linecap="round" fill="none" stroke="#aab4c1" stroke-width="1.8"/>
 <rect x="90" y="270" width="36" height="47" rx="4" fill="#39414d" stroke="#76808e" stroke-width="2"/>
 <circle cx="113" cy="296" r="10" fill="#1b1f26" stroke="#76808e" stroke-width="1"/>
 <polygon points="102,318 114,318 110,327 106,327" stroke-linejoin="round" fill="#c08a4a"/>

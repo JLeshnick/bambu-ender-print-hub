@@ -173,7 +173,7 @@ def ender(w, right, name, gantry_y=290, head_x=None, frac=None):
     if head_x is not None:
         hx = X(head_x)
         mid = (136 + gantry_y - 22) / 2
-        c.curve(f"M{n(X(251))} 136C{n(X(251))} {n(mid)} {n(hx)} {n(mid)} {n(hx)} {n(gantry_y - 20)}", "#dfe5ec", 1.8)
+        c.curve(f"M{n(X(251))} 136C{n(X(251))} {n(mid)} {n(hx)} {n(mid)} {n(hx)} {n(gantry_y - 20)}", "#aab4c1", 1.8)
         ender_head(c, hx, gantry_y + 6)
     # Screen
     c.box(X(302), 447, X(404), 560, "#0d1015", "#59626f", 6)

@@ -30,12 +30,12 @@ rnd = random.Random(7)
 # id, vendor, name, material, colour(s), remaining g, price, where it is loaded
 SPOOLS = [
     (1, "Bambu Lab", "PLA Matte Charcoal", "PLA", "334155", 742, 19.99, "ams_1_tray_1"),
-    (2, "Polymaker", "PolyTerra Sunrise Orange", "PLA", "F97316", 581, 17.99, "ams_1_tray_2"),
+    (2, "Polymaker", "PolyTerra Arctic Teal", "PLA", "2DD4BF", 581, 17.99, "ams_1_tray_2"),
     (3, "Bambu Lab", "PLA Basic Jade White", "PLA", "E8EDF2", 913, 19.99, "ams_1_tray_3"),
     (4, "Bambu Lab", "PLA Silk Aurora", "PLA", "EC4899,8B5CF6,38BDF8", 428, 24.99, "ams_1_tray_4"),
     (5, "Bambu Lab", "PETG HF Lake Blue", "PETG", "2563EB", 655, 21.99, "externalspool2_external_spool"),
-    (6, "eSUN", "PLA+ Fire Engine Red", "PLA", "DC2626", 517, 18.50, "ender"),
-    (7, "Polymaker", "PETG Teal", "PETG", "14B8A6", 838, 21.99, ""),
+    (6, "eSUN", "PLA+ Orange", "PLA", "F58A34", 517, 18.50, "ender"),
+    (7, "Polymaker", "PETG Red", "PETG", "DC2626", 838, 21.99, ""),
     (8, "Overture", "PLA Matte Forest", "PLA", "15803D", 690, 16.99, ""),
     (9, "Sunlu", "PLA+ Lemon", "PLA", "FACC15", 312, 13.99, ""),
     (10, "Bambu Lab", "TPU 95A HF Black", "TPU", "1F2937", 884, 34.99, ""),
@@ -313,7 +313,7 @@ def seed_prints(prefix):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{model}.gcode.3mf").write_bytes(blob)
         cover(model, color, ROOT / f"files/snapshots/covers/{pid}.png")
-    blob, _ = sliced_3mf("Twisted Planter", "F97316")
+    blob, _ = sliced_3mf("Twisted Planter", "2DD4BF")
     cache = ROOT / "ha-config/www/media/ha-bambulab/demo/prints/cache"
     cache.mkdir(parents=True, exist_ok=True)
     (cache / "Twisted Planter.gcode.3mf").write_bytes(blob)
@@ -347,6 +347,8 @@ def seed_files(featured):
         "vscode": {"active": 0, "orphaned": 0, "ram_mb": 0}, "recent_issues": {"errors_24h": 0, "warnings_24h": 0, "items": []},
         "ender_pi": {"configured": True, "online": True, "hostname": "klipper-pi", "klipper_state": "ready", "klipper_version": "v0.13.0", "mem_used_mb": 168,
                      "mem_total_mb": 427, "cpu_temp_c": 45.1, "last_backup_ts": now - 7 * 3600},
+        "firmware": [{"name": n, "sw_ver": v, "hw_ver": h, "sn": ""} for n, v, h in (("X2D", "01.04.02.00", "OTA"), ("AMS 2 Pro", "00.00.07.94", "N3F05"))],
+        "firmware_history": [],
         "history": [{"ts": now - (287 - i) * 300, "cpu": round(6 + 3 * math.sin(i / 19) + rnd.random() * 3, 1), "ram_pct": round(29 + math.sin(i / 40), 1),
                      "temp_f": round(118 + 3 * math.sin(i / 45) + rnd.random(), 1)} for i in range(288)],
     }))
@@ -392,7 +394,7 @@ def entity_states(prefix, mode):
         e + "current_print_state": ("printing" if live else "standby", {}), e + "printer_state": ("ready", {}), e + "printer_message": ("Printer is ready", {}),
         e + "progress": ("54" if live else "0", pct), e + "filename": ("Gridfinity Baseplate 4x4.gcode" if live else "", {}),
         e + "current_layer": ("61" if live else "0", {}), e + "total_layer": ("113", {}), e + "print_time_left": ("2.05", {"unit_of_measurement": "h"}),
-        e + "slicer_print_time_left_estimate": ("2.05", {"unit_of_measurement": "h"}), e + "print_duration": ("2.4", {"unit_of_measurement": "h"}),
+        e + "slicer_print_time_left_estimate": ("2.05", {"unit_of_measurement": "h"}), e + "print_duration": ("144", {"unit_of_measurement": "min"}),
         e + "extruder_temperature": ("419" if live else "77", deg), e + "bed_temperature": ("140" if live else "76", deg),
         "number.ender_s1_plus_extruder_target": ("419" if live else "0", deg), "number.ender_s1_plus_bed_target": ("140" if live else "0", deg),
         e + "toolhead_position_x": ("151", {}), e + "toolhead_position_y": ("148", {}), e + "toolhead_position_z": ("12.2", {}),

@@ -34,7 +34,7 @@
 <rect x="32" y="411" width="360" height="13" rx="2" fill="url(#beam)" stroke="#59626f" stroke-width="2"/>
 <rect x="8" y="397" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
 <rect x="354" y="397" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
-<path d="M252 136C252 262 204 262 204 390" stroke-linecap="round" fill="none" stroke="#dfe5ec" stroke-width="1.8"/>
+<path d="M252 136C252 262 204 262 204 390" stroke-linecap="round" fill="none" stroke="#aab4c1" stroke-width="1.8"/>
 <rect x="186" y="390" width="36" height="47" rx="4" fill="#39414d" stroke="#76808e" stroke-width="2"/>
 <circle cx="209" cy="416" r="10" fill="#1b1f26" stroke="#76808e" stroke-width="1"/>
 <polygon points="198,438 210,438 206,447 202,447" stroke-linejoin="round" fill="#c08a4a"/>

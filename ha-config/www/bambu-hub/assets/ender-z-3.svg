@@ -40,7 +40,7 @@
 <rect x="32" y="334" width="360" height="13" rx="2" fill="url(#beam)" stroke="#59626f" stroke-width="2"/>
 <rect x="8" y="320" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
 <rect x="354" y="320" width="48" height="40" rx="5" fill="#323a46" stroke="#59626f" stroke-width="2"/>
-<path d="M252 136C252 223.5 204 223.5 204 313" stroke-linecap="round" fill="none" stroke="#dfe5ec" stroke-width="1.8"/>
+<path d="M252 136C252 223.5 204 223.5 204 313" stroke-linecap="round" fill="none" stroke="#aab4c1" stroke-width="1.8"/>
 <rect x="186" y="313" width="36" height="47" rx="4" fill="#39414d" stroke="#76808e" stroke-width="2"/>
 <circle cx="209" cy="339" r="10" fill="#1b1f26" stroke="#76808e" stroke-width="1"/>
 <polygon points="198,361 210,361 206,370 202,370" stroke-linejoin="round" fill="#c08a4a"/>

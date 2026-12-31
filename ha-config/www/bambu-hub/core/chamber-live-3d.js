@@ -217,10 +217,10 @@ function parseGcodeCompact(THREE, text, fallbackColorsHex = []) {
   const paletteRgb = paletteHex.map((hx) => hexToRgb01(THREE, hx));
 
   // Build volumetric vertical ribbon quads for solid 3D look on mobile GPU
-  // Keep geometry compact: stride only if > 55,000 segments
-  const maxSegs = 55000;
+  // Keep geometry compact: above 40,000 segments, join neighbours into longer ones.
+  // (Dropping segments instead would leave see-through gaps in the walls.)
+  const maxSegs = 40000;
   const stride = segs.length > maxSegs ? Math.ceil(segs.length / maxSegs) : 1;
-  const useQuads = segs.length / stride <= 40000;
 
   const keptSegs = [];
   const keptLayerEnds = [];
@@ -228,96 +228,80 @@ function parseGcodeCompact(THREE, text, fallbackColorsHex = []) {
   for (let l = 0; l < layerSegEnds.length; l++) {
     const end = layerSegEnds[l];
     while (sIdx < end) {
-      keptSegs.push(segs[sIdx]);
-      sIdx += stride;
+      const first = segs[sIdx];
+      let last = first;
+      let k = 1;
+      while (k < stride && sIdx + k < end) {
+        const nxt = segs[sIdx + k];
+        if (nxt[0] !== last[3] || nxt[1] !== last[4] || nxt[6] !== first[6]) break;
+        last = nxt;
+        k += 1;
+      }
+      keptSegs.push(k === 1 ? first : [first[0], first[1], first[2], last[3], last[4], last[5], first[6]]);
+      sIdx += k;
     }
     keptLayerEnds.push(keptSegs.length);
   }
 
   const N = keptSegs.length;
-  if (useQuads) {
-    // 1 vertical extrusion bead quad (2 tris = 6 verts) per segment
-    const vertsPerSeg = 6;
-    const pos = new Float32Array(N * vertsPerSeg * 3);
-    const col = new Float32Array(N * vertsPerSeg * 3);
-    const nrm = new Float32Array(N * vertsPerSeg * 3);
-    const hh = 0.28 * Math.min(3, stride);
-    let o = 0;
+  // 1 vertical extrusion bead quad (2 tris = 6 verts) per segment
+  const vertsPerSeg = 6;
+  const pos = new Float32Array(N * vertsPerSeg * 3);
+  const col = new Float32Array(N * vertsPerSeg * 3);
+  const nrm = new Float32Array(N * vertsPerSeg * 3);
+  // Beads must be at least one layer tall, or thick layers show gaps between them
+  const layerH = layerZ.length > 1 ? (layerZ[layerZ.length - 1] - layerZ[0]) / (layerZ.length - 1) : 0.2;
+  const hh = Math.max(0.28, layerH);
+  let o = 0;
 
-    for (let i = 0; i < N; i++) {
-      const [x1, y1, z1, x2, y2, z2, t] = keptSegs[i];
-      const rgb = paletteRgb[t % paletteRgb.length] || paletteRgb[0];
-      // Bambu G-code coords: X right (0..256), Y back (0..256 -> -Z), Z up (Y)
-      const ax = x1, ay = z1, az = -y1;
-      const bx = x2, by = z2, bz = -y2;
-      const dx = bx - ax, dz = bz - az;
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = -dz / len, nz = dx / len;
+  for (let i = 0; i < N; i++) {
+    const [x1, y1, z1, x2, y2, z2, t] = keptSegs[i];
+    const rgb = paletteRgb[t % paletteRgb.length] || paletteRgb[0];
+    // Bambu G-code coords: X right (0..256), Y back (0..256 -> -Z), Z up (Y)
+    const ax = x1, ay = z1, az = -y1;
+    const bx = x2, by = z2, bz = -y2;
+    const dx = bx - ax, dz = bz - az;
+    const len = Math.hypot(dx, dz) || 1;
+    const nx = -dz / len, nz = dx / len;
 
-      // Quad from bottom (ay-hh) to top (ay+hh*0.35)
-      const yLo = -hh * 0.75;
-      const yHi = hh * 0.35;
-      const pts = [
-        [ax, ay + yLo, az], [bx, by + yLo, bz], [bx, by + yHi, bz],
-        [ax, ay + yLo, az], [bx, by + yHi, bz], [ax, ay + yHi, az],
-      ];
-      for (let v = 0; v < 6; v++) {
-        pos[o] = pts[v][0];
-        pos[o + 1] = pts[v][1];
-        pos[o + 2] = pts[v][2];
-        col[o] = rgb[0];
-        col[o + 1] = rgb[1];
-        col[o + 2] = rgb[2];
-        nrm[o] = nx;
-        nrm[o + 1] = 0.15;
-        nrm[o + 2] = nz;
-        o += 3;
-      }
+    // Quad from bottom (ay-hh) to top (ay+hh*0.35)
+    const yLo = -hh * 0.75;
+    const yHi = hh * 0.35;
+    const pts = [
+      [ax, ay + yLo, az], [bx, by + yLo, bz], [bx, by + yHi, bz],
+      [ax, ay + yLo, az], [bx, by + yHi, bz], [ax, ay + yHi, az],
+    ];
+    for (let v = 0; v < 6; v++) {
+      pos[o] = pts[v][0];
+      pos[o + 1] = pts[v][1];
+      pos[o + 2] = pts[v][2];
+      col[o] = rgb[0];
+      col[o + 1] = rgb[1];
+      col[o + 2] = rgb[2];
+      nrm[o] = nx;
+      nrm[o + 1] = 0.15;
+      nrm[o + 2] = nz;
+      o += 3;
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
-    const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.45,
-      metalness: 0.08,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    return {
-      obj: mesh,
-      layerEnds: keptLayerEnds.map((n) => n * vertsPerSeg),
-      layerZ,
-      maxZ: Number.isFinite(maxZ) ? maxZ : 0,
-      totalLayers: keptLayerEnds.length,
-    };
-  } else {
-    const pos = new Float32Array(N * 6);
-    const col = new Float32Array(N * 6);
-    let o = 0;
-    for (let i = 0; i < N; i++) {
-      const [x1, y1, z1, x2, y2, z2, t] = keptSegs[i];
-      const rgb = paletteRgb[t % paletteRgb.length] || paletteRgb[0];
-      pos[o] = x1; pos[o + 1] = z1; pos[o + 2] = -y1;
-      pos[o + 3] = x2; pos[o + 4] = z2; pos[o + 5] = -y2;
-      col[o] = rgb[0]; col[o + 1] = rgb[1]; col[o + 2] = rgb[2];
-      col[o + 3] = rgb[0]; col[o + 4] = rgb[1]; col[o + 5] = rgb[2];
-      o += 6;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    const mat = new THREE.LineBasicMaterial({ vertexColors: true });
-    const linesObj = new THREE.LineSegments(geo, mat);
-    return {
-      obj: linesObj,
-      layerEnds: keptLayerEnds.map((n) => n * 2),
-      layerZ,
-      maxZ: Number.isFinite(maxZ) ? maxZ : 0,
-      totalLayers: keptLayerEnds.length,
-    };
   }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.45,
+    metalness: 0.08,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  return {
+    obj: mesh,
+    layerEnds: keptLayerEnds.map((n) => n * vertsPerSeg),
+    layerZ,
+    maxZ: Number.isFinite(maxZ) ? maxZ : 0,
+    totalLayers: keptLayerEnds.length,
+  };
 }
 
 function getVaultBase() {

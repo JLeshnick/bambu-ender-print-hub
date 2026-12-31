@@ -54,6 +54,7 @@ async function open({ dark, phone }) {
     localStorage.setItem("dockedSidebar", JSON.stringify("auto"));
     localStorage.setItem("selectedTheme", JSON.stringify({ theme: d ? "Bambu Studio Dark" : "Bambu Studio", dark: d }));
     localStorage.setItem("bh_chamber_3d_beta_v1", "1");
+    localStorage.setItem("bambuHub.printerFilter", "all");
   }, { t: tokens, d: dark });
   await ctx.route("**/api/history/period/**", async (route) => {
     const u = new URL(route.request().url());
@@ -94,8 +95,8 @@ for (const dark of [true, false]) {
   const d = await open({ dark, phone: false });
   await d.step("printer", async () => {
     await d.go("overview", 14000);
-    await d.page.locator('[data-printer-filter="x2d"]').first().click();
-    await d.wait(6000);
+    await d.page.locator("#x2d-anim-3d").first().waitFor({ state: "attached", timeout: 90000 });
+    await d.wait(1500);
   });
   await d.step("shelf", async () => { await d.page.locator("#btn-toggle-shelf").first().click(); await d.wait(4000); });
   await d.step("ender", async () => {
@@ -105,8 +106,9 @@ for (const dark of [true, false]) {
   });
   await d.step("queue", () => d.go("queue"));
   await d.step("log", () => d.go("history"));
-  await d.step("detail-vase", () => d.openPrint("Spiral Vase", "", 16000));
-  await d.step("detail-gears", () => d.openPrint("Planetary Gear Set", "", 16000));
+  await d.step("detail-vase", () => d.openPrint("Spiral Vase", "model3d", 20000));
+  await d.step("detail-gears", () => d.openPrint("Planetary Gear Set", "model3d", 20000));
+  await d.step("detail-planter", () => d.openPrint("Twisted Planter", "", 16000));
   await d.step("detail-curves", () => d.openPrint("Twisted Planter", "telemetry", 5000));
   await d.step("analytics", () => d.go("analytics", 8000));
   await d.step("breakdown", async () => {
@@ -127,13 +129,13 @@ for (const dark of [true, false]) {
   const m = await open({ dark, phone: true });
   await m.step("printer", async () => {
     await m.go("overview", 14000);
-    await m.page.locator('[data-printer-filter="x2d"]').first().click();
-    await m.wait(6000);
+    await m.page.locator("#x2d-anim-3d").first().waitFor({ state: "attached", timeout: 90000 });
+    await m.wait(1500);
   });
   await m.step("ender", async () => { await m.page.locator('[data-printer-filter="ender_s1_plus"]').first().click(); await m.wait(3000); });
   await m.step("log", () => m.go("history"));
   await m.step("queue", () => m.go("queue"));
-  await m.step("detail-planter", () => m.openPrint("Twisted Planter", "", 16000));
+  await m.step("detail-planter", () => m.openPrint("Twisted Planter", "model3d", 20000));
   await m.step("analytics", () => m.go("analytics", 8000));
   await m.ctx.close();
 }
