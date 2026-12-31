@@ -15,7 +15,12 @@ const page = ctx.pages()[0] || (await ctx.newPage());
 page.setDefaultTimeout(20000);
 
 const wait = (ms) => page.waitForTimeout(ms);
-const shot = (name, opts = {}) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), ...opts });
+const shot = async (name, opts = {}) => {
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), ...opts });
+  const aria = await page.locator("body").ariaSnapshot().catch(() => "");
+  fs.writeFileSync(path.join(SHOTS, `${name}.txt`), `${page.url()}\n${aria.slice(0, 20000)}`);
+};
+const field = (name) => page.getByRole("textbox", { name }).last();
 const btn = (name) => page.getByRole("button", { name }).first();
 
 async function step(name, fn, { required = true } = {}) {
@@ -74,10 +79,10 @@ if (part === "first") {
     await btn(/create my smart home/i).click();
   });
   await step("onboarding account", async () => {
-    await page.getByLabel(/^name/i).first().fill("Alex");
-    await page.getByLabel(/^username/i).first().fill("alex");
-    await page.getByLabel(/^password/i).first().fill("install-test-only");
-    await page.getByLabel(/confirm password/i).first().fill("install-test-only");
+    await field(/^name/i).fill("Alex");
+    await field(/^username/i).fill("alex");
+    await field(/^password/i).fill("install-test-only");
+    await field(/confirm password/i).fill("install-test-only");
     await wait(500);
     await shot("ha-2-account");
     await btn(/create account/i).click();
@@ -107,13 +112,11 @@ if (part === "first") {
     await page.goto(`${BASE}/config/marketplace`);
     await wait(5000);
     await shot("mp-1-consent");
-    fs.writeFileSync(path.join(SHOTS, "mp-1.txt"), await page.locator("body").ariaSnapshot());
     const box = page.getByRole("checkbox").first();
     if (await box.isVisible().catch(() => false)) await box.click();
     await btn(/continue/i).click({ timeout: 5000 }).catch(() => {});
     await wait(20000);
     await shot("mp-2-browse");
-    fs.writeFileSync(path.join(SHOTS, "mp-2.txt"), await page.locator("body").ariaSnapshot());
   });
   await step("install Bambu Lab", () => install("Bambu Lab", "Bambu Lab", "bambu"), { required: false });
   await step("install Moonraker", () => install("Moonraker", "Moonraker", "moonraker"));
@@ -130,9 +133,8 @@ if (part === "first") {
     await page.getByText("Moonraker", { exact: true }).last().click();
     await wait(3000);
     await shot("int-3-form-blank");
-    fs.writeFileSync(path.join(SHOTS, "int-3.txt"), await page.locator("body").ariaSnapshot());
     await page.getByLabel(/^(host|url)/i).last().fill(HOST);
-    await page.getByLabel(/name/i).last().fill("Ender S1 Plus");
+    await field(/name/i).fill("Ender S1 Plus");
     await wait(500);
     await shot("int-4-form");
     await btn(/submit/i).click();
@@ -154,7 +156,6 @@ if (part === "first") {
     await page.getByText("Bambu Lab", { exact: true }).last().click();
     await wait(4000);
     await shot("bambu-5-wizard");
-    fs.writeFileSync(path.join(SHOTS, "bambu-5.txt"), await page.locator("body").ariaSnapshot());
   }, { required: false });
   await step("token page", async () => {
     await page.goto(`${BASE}/profile/security`);
@@ -174,7 +175,6 @@ if (part === "states") {
     await wait(5000);
     await page.getByRole("textbox").or(page.getByRole("searchbox")).first().waitFor();
     await shot("states-1-all");
-    fs.writeFileSync(path.join(SHOTS, "states.txt"), (await page.locator("body").ariaSnapshot()).slice(0, 6000));
     const f = page.getByRole("textbox", { name: /filter entities|^entity/i }).first();
     await f.fill("print_status");
     await wait(2000);
@@ -210,11 +210,9 @@ if (part === "dashboard") {
     await page.goto(`http://${HOST}:3000`);
     await wait(6000);
     await shot("sync-1-home");
-    fs.writeFileSync(path.join(SHOTS, "sync-1.txt"), `${page.url()}\n${await page.locator("body").ariaSnapshot()}`);
     await page.goto(`http://${HOST}:3000/settings`);
     await wait(4000);
     await shot("sync-2-settings", { fullPage: true });
-    fs.writeFileSync(path.join(SHOTS, "sync-2.txt"), await page.locator("body").ariaSnapshot());
   }, { required: false });
 }
 
