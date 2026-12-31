@@ -40,17 +40,6 @@ async function step(name, fn, { required = true } = {}) {
 // Run a Home Assistant WebSocket command as the logged-in user.
 const ws = (msg) => page.evaluate((m) => document.querySelector("home-assistant").hass.callWS(m), msg);
 
-async function restartHa() {
-  await page.evaluate(() => document.querySelector("home-assistant").hass.callService("homeassistant", "restart")).catch(() => {});
-  await wait(15000);
-  for (let i = 0; i < 60; i += 1) {
-    const ok = await fetch(`${BASE}/manifest.json`).then((r) => r.ok).catch(() => false);
-    if (ok) break;
-    await wait(2000);
-  }
-  await wait(15000);
-}
-
 async function openMarketplace() {
   await page.goto(`${BASE}/config/dashboard`);
   await page.getByText("Marketplace", { exact: true }).first().click();
@@ -124,43 +113,28 @@ if (part === "first") {
     await shot("mp-2-browse");
   });
   await step("install Bambu Lab", () => install("Bambu Lab", "Bambu Lab", "bambu"), { required: false });
-  await step("install Moonraker", () => install("Moonraker", "Moonraker", "moonraker"), { required: false });
-  await step("restart", restartHa);
-  await step("add Moonraker integration", async () => {
-    await page.goto(`${BASE}/config/integrations/dashboard`);
-    await wait(5000);
-    await shot("int-1-list");
-    await btn(/add integration/i).click();
-    await wait(2500);
-    await page.getByRole("textbox").or(page.getByRole("searchbox")).last().fill("Moonraker");
-    await wait(2000);
-    await shot("int-2-search");
-    await page.getByText("Moonraker", { exact: true }).last().click();
-    await wait(3000);
-    await shot("int-3-form-blank");
-    await page.getByLabel(/^(host|url)/i).last().fill(HOST);
-    await field(/name/i).fill("Ender S1 Plus");
+  await step("connect the Ender through Moonraker", async () => {
+    await install("Moonraker", "Moonraker", "moonraker");
+    await field(/^host/i).fill(HOST);
+    await wait(300);
+    await shot("moonraker-5-host");
+    await field(/printer.s name/i).fill("Ender S1 Plus");
+    await field(/printer.s name/i).scrollIntoViewIfNeeded();
     await wait(500);
-    await shot("int-4-form");
-    await btn(/submit/i).click();
+    await shot("moonraker-6-name");
+    await btn(/^submit$/i).click();
     await wait(8000);
-    await shot("int-5-done");
-    await btn(/finish|skip and finish/i).click({ timeout: 5000 }).catch(() => {});
-    await wait(3000);
+    await shot("moonraker-7-done");
+    await btn(/finish/i).click({ timeout: 5000 }).catch(() => {});
+    await wait(5000);
     const ids = await page.evaluate(() => Object.keys(document.querySelector("home-assistant").hass.states).filter((e) => e.includes("ender")));
     fs.writeFileSync(path.join(SHOTS, "ender-entities.txt"), ids.join("\n"));
     if (!ids.includes("sensor.ender_s1_plus_current_print_state")) throw new Error(`entities: ${ids.slice(0, 5)} (${ids.length})`);
   });
-  await step("Bambu wizard", async () => {
+  await step("integrations page", async () => {
     await page.goto(`${BASE}/config/integrations/dashboard`);
-    await wait(4000);
-    await btn(/add integration/i).click();
-    await wait(2500);
-    await page.getByRole("textbox").or(page.getByRole("searchbox")).last().fill("Bambu Lab");
-    await wait(2000);
-    await page.getByText("Bambu Lab", { exact: true }).last().click();
-    await wait(4000);
-    await shot("bambu-5-wizard");
+    await wait(5000);
+    await shot("int-1-list");
   }, { required: false });
   await step("token page", async () => {
     await page.goto(`${BASE}/profile/security`);
