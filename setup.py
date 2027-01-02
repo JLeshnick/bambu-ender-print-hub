@@ -248,7 +248,7 @@ def main() -> int:
     replace_prefix(old_prefix, prefix)
 
     # Create bind-mount folders now; otherwise Docker creates them owned by root.
-    for rel in ("files/db", "files/snapshots", "files/timelapses", "files/.x2d-3mf-cache", "files/printed-3mf",
+    for rel in ("files/db", "files/state", "files/snapshots", "files/timelapses", "files/.x2d-3mf-cache", "files/printed-3mf",
                 "files/projects/library", "files/syncthing-config", "ha-config/.storage", "ha-config/backups", "backups", "logs"):
         (ROOT / rel).mkdir(parents=True, exist_ok=True)
 

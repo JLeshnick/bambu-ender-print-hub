@@ -209,20 +209,21 @@ def _make_synthetic_stack(td: pathlib.Path, tz_name: str = "America/Chicago"):
 
 class Phase7StatsContractTests(unittest.TestCase):
     def _run_fetch_prints(self, td: pathlib.Path, db: pathlib.Path, tls: pathlib.Path):
-        orig_cfg, orig_tl, orig_open = ss.CONFIG_DIR, ss._timelapse_dir, urllib.request.urlopen
+        orig_cfg, orig_state, orig_tl, orig_open = ss.CONFIG_DIR, ss.STATE_DIR, ss._timelapse_dir, urllib.request.urlopen
         orig_env = os.environ.get("PRINTS_DB_PATH")
         def _offline(*_a, **_kw):
             raise urllib.error.URLError("spoolman offline")
         try:
             ss.CONFIG_DIR = td
+            ss.STATE_DIR = td / "state"
             ss._timelapse_dir = lambda: tls
             urllib.request.urlopen = _offline
             os.environ["PRINTS_DB_PATH"] = str(db)
             stats = ss.fetch_prints({"TZ": "America/Chicago", "PRINTS_DB_PATH": str(db), "SPOOLMAN_URL": "http://127.0.0.1:1"})
-            tl = json.loads((td / "www" / "print_timeline.json").read_text(encoding="utf-8"))
+            tl = json.loads((td / "state" / "print_timeline.json").read_text(encoding="utf-8"))
             return stats, tl
         finally:
-            ss.CONFIG_DIR, ss._timelapse_dir, urllib.request.urlopen = orig_cfg, orig_tl, orig_open
+            ss.CONFIG_DIR, ss.STATE_DIR, ss._timelapse_dir, urllib.request.urlopen = orig_cfg, orig_state, orig_tl, orig_open
             if orig_env is None:
                 os.environ.pop("PRINTS_DB_PATH", None)
             else:

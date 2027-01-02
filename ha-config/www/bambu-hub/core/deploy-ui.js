@@ -155,3 +155,16 @@ export function evaluateDeployWatchTick(sv, targetRef, prev = {}) {
   }
   return { done: true, ok: true, statusText: "Deployed! Reloading…", reload: true };
 }
+
+export function stepDeployConfirm(armed, targetRef, now = Date.now(), windowMs = 8000) {
+  const ref = String(targetRef || "").trim();
+  if (!ref) return { confirmed: false, armed: null, label: "Deploy" };
+  if (armed && armed.ref === ref && Number(armed.expiresAt) > now) {
+    return { confirmed: true, armed: null, label: "Deploy" };
+  }
+  return {
+    confirmed: false,
+    armed: { ref, expiresAt: now + Math.max(1000, Number(windowMs) || 8000) },
+    label: `Tap again to deploy ${ref}`,
+  };
+}

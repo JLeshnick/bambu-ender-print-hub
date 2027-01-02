@@ -404,16 +404,16 @@ class TestBatch2VaultRoutesAndLocking(unittest.TestCase):
             self.assertEqual(list(td.glob("*.tmp")), [])
             self.assertTrue(qm.QUEUE_FILE.exists())
 
-            www = td / "www"
-            www.mkdir()
-            orig_cfg = ss.CONFIG_DIR
-            ss.CONFIG_DIR = td
+            state_dir = td / "state"
+            state_dir.mkdir()
+            orig_cfg, orig_state = ss.CONFIG_DIR, ss.STATE_DIR
+            ss.CONFIG_DIR, ss.STATE_DIR = td, state_dir
             try:
                 ss.write_print_timeline([{"id": 1, "start_ms": 1000}], "America/Chicago")
             finally:
-                ss.CONFIG_DIR = orig_cfg
-            self.assertEqual(list(www.glob("*.tmp")), [])
-            self.assertTrue((www / "print_timeline.json").exists())
+                ss.CONFIG_DIR, ss.STATE_DIR = orig_cfg, orig_state
+            self.assertEqual(list(state_dir.glob("*.tmp")), [])
+            self.assertTrue((state_dir / "print_timeline.json").exists())
 
 
 class TestBatch11ABugsLocksAndCleanup(unittest.TestCase):
@@ -907,9 +907,10 @@ class TestBatch11DCaptureSpoolsAndMismatch(unittest.TestCase):
                 ps_rows_2 = conn.execute("SELECT spool_id, filament_id, material, grams FROM print_spools WHERE print_id = 2 ORDER BY seq ASC").fetchall()
                 self.assertEqual(ps_rows_2, [(31, 21, "PETG", 75.0), (35, 30, "PLA", 25.0)])
 
-            orig_cfg = ss.CONFIG_DIR
+            orig_cfg, orig_state = ss.CONFIG_DIR, ss.STATE_DIR
             orig_env = os.environ.get("PRINTS_DB_PATH")
             ss.CONFIG_DIR = cfg_dir
+            ss.STATE_DIR = cfg_dir / "state"
             os.environ["PRINTS_DB_PATH"] = str(db_path)
             try:
                 stats = ss.fetch_prints({"TZ": "America/Chicago", "SPOOLMAN_URL": "http://127.0.0.1:9"})
@@ -917,12 +918,12 @@ class TestBatch11DCaptureSpoolsAndMismatch(unittest.TestCase):
                 self.assertAlmostEqual(mats["PLA"], 105.0, places=1)
                 self.assertAlmostEqual(mats["PETG"], 75.0, places=1)
 
-                tl = json.loads((cfg_dir / "www/print_timeline.json").read_text(encoding="utf-8"))
+                tl = json.loads((cfg_dir / "state/print_timeline.json").read_text(encoding="utf-8"))
                 self.assertTrue(tl["prints"][0]["has_slicer"])
                 self.assertNotIn("slicer_settings", tl["prints"][0])
                 self.assertEqual([s["spool_id"] for s in tl["prints"][0]["spools"]], [19, 24])
             finally:
-                ss.CONFIG_DIR = orig_cfg
+                ss.CONFIG_DIR, ss.STATE_DIR = orig_cfg, orig_state
                 if orig_env is None:
                     os.environ.pop("PRINTS_DB_PATH", None)
                 else:
@@ -1414,14 +1415,15 @@ class TestMultiPrinterPrep(unittest.TestCase):
             conn.commit()
             conn.close()
 
-            orig_cfg = ss.CONFIG_DIR
+            orig_cfg, orig_state = ss.CONFIG_DIR, ss.STATE_DIR
             orig_env = os.environ.get("PRINTS_DB_PATH")
             try:
                 ss.CONFIG_DIR = td
+                ss.STATE_DIR = td / "state"
                 os.environ["PRINTS_DB_PATH"] = str(db)
                 stats = ss.fetch_prints({"TZ": "America/Chicago"})
             finally:
-                ss.CONFIG_DIR = orig_cfg
+                ss.CONFIG_DIR, ss.STATE_DIR = orig_cfg, orig_state
                 if orig_env is None:
                     os.environ.pop("PRINTS_DB_PATH", None)
                 else:
@@ -1433,7 +1435,7 @@ class TestMultiPrinterPrep(unittest.TestCase):
             self.assertEqual(stats["by_printer"]["ender_s1_plus"]["total_prints"], 2)
             self.assertEqual(stats["by_printer"]["ender_s1_plus"]["success_rate"], 50.0)
             self.assertAlmostEqual(stats["by_printer"]["ender_s1_plus"]["total_grams"], 16.0, places=1)
-            tl = json.loads((td / "www/print_timeline.json").read_text(encoding="utf-8"))
+            tl = json.loads((td / "state/print_timeline.json").read_text(encoding="utf-8"))
             self.assertEqual(tl["by_printer"]["ender_s1_plus"]["failed_count"], 1)
             self.assertEqual({p["printer_id"] for p in tl["prints"]}, {"x2d", "ender_s1_plus"})
             self.assertEqual({r["printer_id"] for r in stats["recent_prints"]}, {"x2d", "ender_s1_plus"})
@@ -2042,20 +2044,21 @@ class TestBatch12ADualPrinterDataAndModal(unittest.TestCase):
             conn.commit()
             conn.close()
 
-            orig_cfg, orig_tl, orig_env = ss.CONFIG_DIR, ss._timelapse_dir, os.environ.get("PRINTS_DB_PATH")
+            orig_cfg, orig_state, orig_tl, orig_env = ss.CONFIG_DIR, ss.STATE_DIR, ss._timelapse_dir, os.environ.get("PRINTS_DB_PATH")
             try:
                 ss.CONFIG_DIR = td
+                ss.STATE_DIR = td / "state"
                 ss._timelapse_dir = lambda: tls
                 os.environ["PRINTS_DB_PATH"] = str(db)
                 ss.fetch_prints({"TZ": "America/Chicago", "PRINTS_DB_PATH": str(db)})
             finally:
-                ss.CONFIG_DIR, ss._timelapse_dir = orig_cfg, orig_tl
+                ss.CONFIG_DIR, ss.STATE_DIR, ss._timelapse_dir = orig_cfg, orig_state, orig_tl
                 if orig_env is None:
                     os.environ.pop("PRINTS_DB_PATH", None)
                 else:
                     os.environ["PRINTS_DB_PATH"] = orig_env
 
-            tl_data = json.loads((www / "print_timeline.json").read_text(encoding="utf-8"))
+            tl_data = json.loads((td / "state/print_timeline.json").read_text(encoding="utf-8"))
             by_pid = {p["printer_id"]: p for p in tl_data["prints"]}
             self.assertEqual(by_pid["ender_s1_plus"]["snapshot_url"], "")
             self.assertEqual(by_pid["ender_s1_plus"]["timelapse_file"], "")
@@ -2555,10 +2558,10 @@ class TestPhase12FNavConsolidationAndFreshness(unittest.TestCase):
         self.assertEqual(dash["views"][5]["icon"], "mdi:circle-double")
         sp_card = dash["views"][5]["cards"][0]
         self.assertEqual(sp_card["type"], "custom:bambu-iframe-v4")
-        # setup.py drops the AMS tab when there is no Bambu
+        # setup.py drops the AMS tab when there is no Bambu (Spoolman + AMS Sync + Hardware)
         site = (ROOT / "ha-config/www/bambu-hub/core/site-config.js").read_text(encoding="utf-8")
         has_bambu = '"bambu"' in site.split("printers:", 1)[1].splitlines()[0]
-        self.assertEqual(len(sp_card.get("tabs") or []), 2 if has_bambu else 1)
+        self.assertEqual(len(sp_card.get("tabs") or []), 3 if has_bambu else 2)
         sh = (ROOT / "ha-config/www/bambu-hub/cards/system-health.js").read_text(encoding="utf-8")
         self.assertIn("sys-fresh-strip", sh)
         self.assertIn("Last Captured Print", sh)

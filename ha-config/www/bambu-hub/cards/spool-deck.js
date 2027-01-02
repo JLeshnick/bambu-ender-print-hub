@@ -101,7 +101,7 @@ export class BambuSpoolDeck extends BambuBaseCard {
             <span>Filaments in Storage (Unloaded)</span>
             <span class="badge">${storage.length} IN STORAGE · ${(totStorageG / 1000).toFixed(2)} kg</span>
             <span class="badge info">${loadedCnt} LOADED</span>
-            ${isStale ? `<span class="badge warn" title="${escHtml(staleErr)}">STALE</span>` : ""}
+            ${isStale ? `<span class="badge warn" data-tip="${escHtml(staleErr)}">STALE</span>` : ""}
           </div>
           <button type="button" class="pill-btn accent nav-ha-tab" data-tab="spoolman" style="cursor:pointer;">Open Spools →</button>
         </div>

@@ -18,6 +18,7 @@ import {
   evaluateDeployWatchTick,
   getDeployOutcome,
   resolveSelectedDeployRef,
+  stepDeployConfirm,
 } from "../core/deploy-ui.js";
 
 const CARD_CSS = `
@@ -150,6 +151,8 @@ export class BambuSystemHealthCard extends BambuBaseCard {
     this._piFetching = false;
     this._deployWatchTimer = null;
     this._deployUiStatus = "";
+    this._deployArmed = null;
+    this._deployArmTimer = null;
     this._diagOpen = false;
     this._expandedLogs = new Set();
     this._tipOpen = false;
@@ -164,6 +167,11 @@ export class BambuSystemHealthCard extends BambuBaseCard {
       clearInterval(this._deployWatchTimer);
       this._deployWatchTimer = null;
     }
+    if (this._deployArmTimer) {
+      clearTimeout(this._deployArmTimer);
+      this._deployArmTimer = null;
+    }
+    this._deployArmed = null;
   }
 
   _startDeployWatch(targetRef, prevDeployedAt, prevCommit, prevJsVer, prevAttemptAt = "") {
@@ -183,9 +191,10 @@ export class BambuSystemHealthCard extends BambuBaseCard {
         return;
       }
       try {
-        const res = await fetch(`/local/stack_version.json?t=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(`/local/deploy_status.json?t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
-        const sv = await res.json();
+        const pub = await res.json();
+        const sv = { ...(this._stackVer || {}), ...pub };
         this._stackVer = sv;
         const resTick = evaluateDeployWatchTick(sv, targetRef, {
           attemptAt: prevAttemptAt,
@@ -317,7 +326,7 @@ export class BambuSystemHealthCard extends BambuBaseCard {
     const autos = [
       [`switch.${p}_camera`, "Camera Feed (needed for finish & alert photos)"],
       [autoEid("x2d_mark_print_start", "automation.x2d_record_print_start_time"), "Track Print Start Time"],
-      [autoEid("x2d_log_print_outcome", "automation.x2d_log_print_outcome"), "Auto-Log Prints & Photos"],
+      [autoEid("x2d_log_print_to_nocodb", "automation.x2d_log_finished_print_to_nocodb"), "Auto-Log Prints & Photos"],
       [autoEid("x2d_check_filament_mismatch", "automation.x2d_check_filament_spoolmansync_mismatch"), "Filament / Tray Mismatch Check"],
       [autoEid("x2d_door_chamber_light", "automation.x2d_chamber_light_on_door_open_close"), "Door Chamber Light"],
       [autoEid("x2d_print_chamber_light", "automation.x2d_auto_chamber_light_for_print_lifecycle"), "Print Lifecycle Light"],
@@ -418,7 +427,7 @@ export class BambuSystemHealthCard extends BambuBaseCard {
             <span>SpoolmanSync <b>${s.spoolmansync ?? 0}M</b></span>
             <span>Vault <b>${s.project_vault ?? 0}M</b></span>
             <span style="margin-left:auto;color:${vscWarn ? "#F59E0B" : "inherit"};">
-              VS Code Remote: <b>${vsc.active ?? 0} active</b>${vsc.orphaned ? ` · <b style="color:#E05252;">${vsc.orphaned} orphaned</b>` : ""} (${vsc.ram_mb ?? 0}M)
+              VS Code Remote: <b>${vsc.active ?? 0} active</b>${vsc.orphaned ? ` · <b style="color:#E05252;">${vsc.orphaned} orphaned</b>` : ""} (${vsc.ram_mb ?? 0}M)${vsc.orphaned ? ` — run <code>scripts/cleanup-vscode.sh</code>` : ""}
             </span>
           </div>
         </div>
@@ -432,7 +441,7 @@ export class BambuSystemHealthCard extends BambuBaseCard {
           return `
             <div style="margin:0 0 12px;padding:8px 10px;border:1px solid var(--ha-card-border-color,rgba(255,255,255,0.10));border-radius:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:var(--bh-fs-xs);background:rgba(59,130,246,0.05);">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <b style="font-size:var(--bh-fs-sm);">Ender Host (${escHtml(ep.hostname || "klipper-pi")})</b>
+                <b style="font-size:var(--bh-fs-sm);">Ender Host (${escHtml(ep.hostname || "ender-pi")})</b>
                 <span class="badge ${ep.online ? "live" : "warn"}">${ep.online ? "ONLINE" : "OFFLINE"}</span>
                 ${ep.online ? `<span class="badge info">Klipper: ${escHtml(ep.klipper_state || "—")}</span>` : ""}
                 ${ep.online && ep.klipper_version ? `<span class="badge">${escHtml(ep.klipper_version)}</span>` : ""}
@@ -728,26 +737,40 @@ export class BambuSystemHealthCard extends BambuBaseCard {
                   <span id="deploy-ref-lbl">${escHtml(selRef)}</span>
                   <span style="opacity:0.65;font-size:var(--bh-fs-xs);">▾</span>
                 </button>
-                <button class="pill-btn accent" id="btn-deploy-ref" style="cursor:pointer;" ${this._deployUiStatus || sv.deploying_ref ? "disabled" : ""}>${escHtml(this._deployUiStatus || (sv.deploying_ref ? `Deploying ${sv.deploying_ref}…` : "Deploy"))}</button>
+                <button class="pill-btn ${this._deployArmed && this._deployArmed.ref === selRef && this._deployArmed.expiresAt > Date.now() ? "warn" : "accent"}" id="btn-deploy-ref" style="cursor:pointer;" ${this._deployUiStatus || sv.deploying_ref ? "disabled" : ""}>${escHtml(this._deployUiStatus || (sv.deploying_ref ? `Deploying ${sv.deploying_ref}…` : (this._deployArmed && this._deployArmed.ref === selRef && this._deployArmed.expiresAt > Date.now() ? `Tap again to deploy ${selRef}` : "Deploy")))}</button>
               </div>
             </div>
           `;
         })()}
         ${(() => {
           let beta3d = false;
+          let vectorArt = false;
           try { beta3d = localStorage.getItem("bh_chamber_3d_beta_v1") === "1"; } catch (_) {}
+          try { vectorArt = localStorage.getItem("bh_x2d_vector_art_v1") === "1"; } catch (_) {}
           return `
             <div style="border-top:1px solid var(--ha-card-border-color,rgba(255,255,255,0.08));padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:var(--bh-fs-xs);">
               <div style="min-width:200px;flex:1;">
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
-                  <span style="font-weight:700;color:var(--primary-text-color,#EEF2F6);">Beta Features</span>
-                  <span class="badge ${beta3d ? "live" : ""}" id="beta-3d-badge">${beta3d ? "ON" : "OFF"}</span>
+                  <span style="font-weight:700;color:var(--primary-text-color,#EEF2F6);">Live 3D Chamber</span>
+                  <span class="badge ${beta3d ? "live" : ""}" id="beta-3d-badge">${beta3d ? "3D PART" : "BENCHY"}</span>
                 </div>
                 <div style="color:var(--secondary-text-color,#8B939F);">
-                  Live 3D G-code model inside the X2D build chamber (this browser only; falls back to a simple drawing).
+                  Show your actual 3D G-code part growing layer-by-layer in the X2D chamber, or turn off for the representative progress Benchy (saved per device).
                 </div>
               </div>
               <button type="button" class="pill-btn ${beta3d ? "accent" : ""}" id="btn-toggle-beta-3d" style="cursor:pointer;">${beta3d ? "Live 3D Chamber: ON" : "Enable Live 3D Chamber"}</button>
+            </div>
+            <div style="border-top:1px solid var(--ha-card-border-color,rgba(255,255,255,0.08));padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:var(--bh-fs-xs);">
+              <div style="min-width:200px;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+                  <span style="font-weight:700;color:var(--primary-text-color,#EEF2F6);">X2D Artwork Style</span>
+                  <span class="badge ${vectorArt ? "live" : ""}" id="x2d-art-badge">${vectorArt ? "VECTOR SVG" : "REALISTIC"}</span>
+                </div>
+                <div style="color:var(--secondary-text-color,#8B939F);">
+                  Try the crisp vector SVG X2D &amp; chamber drawings, or keep the default realistic WebP photos &amp; Benchy spritesheets (saved per device).
+                </div>
+              </div>
+              <button type="button" class="pill-btn ${vectorArt ? "accent" : ""}" id="btn-toggle-x2d-art" style="cursor:pointer;">${vectorArt ? "Vector SVG: ON" : "Try Vector SVG"}</button>
             </div>
           `;
         })()}
@@ -767,7 +790,23 @@ export class BambuSystemHealthCard extends BambuBaseCard {
       }
       if (badge) {
         badge.className = `badge ${next ? "live" : ""}`;
-        badge.textContent = next ? "ON" : "OFF";
+        badge.textContent = next ? "3D PART" : "BENCHY";
+      }
+    });
+    this.shadowRoot.getElementById("btn-toggle-x2d-art")?.addEventListener("click", () => {
+      let cur = false;
+      try { cur = localStorage.getItem("bh_x2d_vector_art_v1") === "1"; } catch (_) {}
+      const next = !cur;
+      try { localStorage.setItem("bh_x2d_vector_art_v1", next ? "1" : "0"); } catch (_) {}
+      const btn = this.shadowRoot.getElementById("btn-toggle-x2d-art");
+      const badge = this.shadowRoot.getElementById("x2d-art-badge");
+      if (btn) {
+        btn.className = `pill-btn ${next ? "accent" : ""}`;
+        btn.textContent = next ? "Vector SVG: ON" : "Try Vector SVG";
+      }
+      if (badge) {
+        badge.className = `badge ${next ? "live" : ""}`;
+        badge.textContent = next ? "VECTOR SVG" : "REALISTIC";
       }
     });
     this.shadowRoot.getElementById("btn-ref-all")?.addEventListener("click", () => {
@@ -794,13 +833,43 @@ export class BambuSystemHealthCard extends BambuBaseCard {
       const opts = buildDeployOptions(sv);
       openCustomSelectMenu(btn, opts, resolveSelectedDeployRef(sv, this._selectedDeployRef), (val) => {
         this._selectedDeployRef = val;
+        if (this._deployArmTimer) { clearTimeout(this._deployArmTimer); this._deployArmTimer = null; }
+        this._deployArmed = null;
         const lbl = this.shadowRoot.getElementById("deploy-ref-lbl");
         if (lbl) lbl.textContent = val;
+        const depBtn = this.shadowRoot.getElementById("btn-deploy-ref");
+        if (depBtn && !this._deployUiStatus && !sv.deploying_ref) {
+          depBtn.textContent = "Deploy";
+          depBtn.classList.remove("warn");
+          depBtn.classList.add("accent");
+        }
       });
     });
     this.shadowRoot.getElementById("btn-deploy-ref")?.addEventListener("click", () => {
       const ref = resolveSelectedDeployRef(sv, this._selectedDeployRef).trim();
       if (!ref || ref === "detached" || !/^[A-Za-z0-9._\/-]+$/.test(ref) || ref.includes("..")) return;
+      const step = stepDeployConfirm(this._deployArmed, ref, Date.now(), 8000);
+      if (this._deployArmTimer) { clearTimeout(this._deployArmTimer); this._deployArmTimer = null; }
+      this._deployArmed = step.armed;
+      if (!step.confirmed) {
+        const depBtn = this.shadowRoot.getElementById("btn-deploy-ref");
+        if (depBtn) {
+          depBtn.textContent = step.label;
+          depBtn.classList.remove("accent");
+          depBtn.classList.add("warn");
+        }
+        this._deployArmTimer = setTimeout(() => {
+          this._deployArmed = null;
+          this._deployArmTimer = null;
+          const b = this.shadowRoot?.getElementById("btn-deploy-ref");
+          if (b && !this._deployUiStatus && !this._stackVer?.deploying_ref) {
+            b.textContent = "Deploy";
+            b.classList.remove("warn");
+            b.classList.add("accent");
+          }
+        }, 8000);
+        return;
+      }
       this._hass.callService("shell_command", "trigger_stack_deploy", { ref });
       this._startDeployWatch(ref, sv.deployed_at, sv.commit, sv.js_version, sv.last_attempt?.deployed_at || "");
     });
@@ -835,7 +904,7 @@ export class BambuSystemHealthCard extends BambuBaseCard {
       const v = pi.vscode || {};
       const ri = pi.recent_issues || {};
       const lines = [
-        `=== print-pi Diagnostics (${new Date().toLocaleString()}) ===`,
+        `=== Raspberry Pi Diagnostics (${new Date().toLocaleString()}) ===`,
         `Model: ${pi.model || "?"} | Uptime: ${pi.uptime?.human || "?"} | Throttle: ${pi.throttled || "?"}`,
         `CPU: ${pi.cpu_pct ?? "?"}% | Load: ${(pi.load || []).join("/")} | Temp: ${pi.temp?.f ?? "?"}F (${pi.temp?.c ?? "?"}C)`,
         `RAM: ${m.used_mb ?? "?"}/${m.total_mb ?? "?"}MB (${m.used_pct ?? "?"}%) | zram: ${m.swap_used_mb ?? "?"}MB | Stack: ${s.total_mb ?? "?"}MB | VSCode: ${v.ram_mb ?? "?"}MB (${v.active ?? 0} active, ${v.orphaned ?? 0} orphaned)`,

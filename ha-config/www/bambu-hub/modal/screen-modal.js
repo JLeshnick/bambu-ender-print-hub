@@ -5,10 +5,22 @@ import {
   extractLivePrint,
   fmtDurMs,
   fmtFinishEta,
+  formatBedType,
+  getLiveBedType,
   isLightTheme,
   mdiIcon,
   openCustomSelectMenu,
+  showToast,
 } from "../core/util.js";
+import { installHardwareSlot, loadHardwareInventory } from "../core/api.js";
+import {
+  buildPlateIconSvg,
+  checkHardwareMismatch,
+  formatHardwareTooltip,
+  isPrinterActiveForHardware,
+  nozzleIconSvg,
+} from "../core/hardware-icons.js";
+import { installDataTips } from "../core/tip.js";
 import { openPrintModal } from "./print-modal.js";
 import { readX2dSnapshot } from "../core/x2d-state.js";
 import { mountModalShell } from "../core/modal-shell.js";
@@ -252,8 +264,23 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
       .bh-sm-btn.on { background: var(--sm-accent-bg); border-color: var(--sm-accent-bd); color: var(--sm-accent-fg); }
       .bh-sm-grid {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr)) repeat(2, minmax(150px, 1.35fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         align-items: stretch;
+      }
+      .bh-sm-hw-row {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        border-top: 1px solid var(--sm-border);
+        align-items: stretch;
+      }
+      .bh-sm-hw-row .bh-sm-cell { border-bottom: none; }
+      .bh-sm-hw-row .bh-sm-cell:last-child { border-right: none; }
+      .bh-sm-pick-inner {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
       }
       .bh-sm-cell {
         padding: 8px 10px;
@@ -334,8 +361,10 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
         .bh-scr-body { padding: 8px; gap: 8px; }
         .bh-scr-top-row { padding: 6px 8px; gap: 6px; }
         .bh-sm-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .bh-sm-hw-row { grid-template-columns: 1fr; }
+        .bh-sm-hw-row .bh-sm-cell { border-right: none; border-bottom: 1px solid var(--sm-border); }
+        .bh-sm-hw-row .bh-sm-cell:last-child { border-bottom: none; }
         .bh-sm-cell { padding: 5px 6px; border-bottom: 1px solid var(--sm-border); }
-        .bh-sm-cell.bh-sm-noz-pick { grid-column: span 2; border-bottom: none; padding: 5px 6px; }
         .bh-sm-cell:nth-child(4) { border-right: none; }
         .bh-sm-lbl { font-size: 9px; letter-spacing: 0.02em; }
         .bh-sm-val { font-size: 13px; }
@@ -367,15 +396,22 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
             <div class="bh-sm-cell"><div class="bh-sm-lbl">Right</div><div class="bh-sm-val" id="sm-t-r">—</div></div>
             <div class="bh-sm-cell"><div class="bh-sm-lbl">Bed</div><div class="bh-sm-val" id="sm-t-b">—</div></div>
             <div class="bh-sm-cell"><div class="bh-sm-lbl">Chamber</div><div class="bh-sm-val" id="sm-t-c">—</div></div>
-            <div class="bh-sm-cell bh-sm-noz-pick">
-              <div class="bh-sm-lbl">Left Nozzle</div>
-              <button type="button" class="bh-sm-pick" id="sm-sel-left"><span class="bh-sm-pick-lbl" id="sm-sel-left-lbl">—</span>${mdiIcon("mdi:chevron-down", 13)}</button>
+          </div>
+          <div class="bh-sm-hw-row">
+            <div class="bh-sm-cell">
+              <div class="bh-sm-lbl">Build Plate</div>
+              <button type="button" class="bh-sm-pick" id="sm-sel-plate"><span class="bh-sm-pick-inner"><span id="sm-sel-plate-ic"></span><span class="bh-sm-pick-lbl" id="sm-sel-plate-lbl">—</span></span>${mdiIcon("mdi:chevron-down", 13)}</button>
             </div>
-            <div class="bh-sm-cell bh-sm-noz-pick">
+            <div class="bh-sm-cell">
+              <div class="bh-sm-lbl">Left Nozzle</div>
+              <button type="button" class="bh-sm-pick" id="sm-sel-left"><span class="bh-sm-pick-inner"><span id="sm-sel-left-ic"></span><span class="bh-sm-pick-lbl" id="sm-sel-left-lbl">—</span></span>${mdiIcon("mdi:chevron-down", 13)}</button>
+            </div>
+            <div class="bh-sm-cell">
               <div class="bh-sm-lbl">Right Nozzle</div>
-              <button type="button" class="bh-sm-pick" id="sm-sel-right"><span class="bh-sm-pick-lbl" id="sm-sel-right-lbl">—</span>${mdiIcon("mdi:chevron-down", 13)}</button>
+              <button type="button" class="bh-sm-pick" id="sm-sel-right"><span class="bh-sm-pick-inner"><span id="sm-sel-right-ic"></span><span class="bh-sm-pick-lbl" id="sm-sel-right-lbl">—</span></span>${mdiIcon("mdi:chevron-down", 13)}</button>
             </div>
           </div>
+          <div id="sm-hw-mismatch" style="display:none;padding:5px 10px;border-top:1px solid rgba(229,160,13,0.4);background:rgba(229,160,13,0.12);color:var(--sm-warn-fg,#FBBF24);font-size:11px;font-weight:700;align-items:center;gap:6px;"></div>
           <div class="bh-sm-meta">
             <span>AMS: <b id="sm-ams-stat">—</b></span>
             <span>AMS Hum: <b id="sm-ams-hum">—</b></span>
@@ -433,7 +469,7 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
     const bTemp = parseFloat(st(`sensor.${p}_bed_temperature`)?.state ?? "");
     const cTemp = parseFloat(st(`sensor.${p}_chamber_temperature`)?.state ?? "");
     const actNoz = st(`sensor.${p}_active_nozzle`)?.state || "—";
-    const bedType = st(`sensor.${p}_active_bed_type`)?.state || st(`sensor.${p}_bed_type`)?.state || "—";
+    const bedType = formatBedType(getLiveBedType(curHass, p)) || "—";
     const airduct = st(`sensor.${p}_airduct_mode`)?.state || "—";
     const spdRaw = st(`sensor.${p}_speed_profile`)?.state || "";
     const lNozObj = st("input_select.x2d_left_nozzle");
@@ -544,18 +580,79 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
       }
     }
 
-    overlay.querySelector("#sm-sel-left-lbl").textContent = lNozObj?.state || "—";
-    overlay.querySelector("#sm-sel-right-lbl").textContent = rNozObj?.state || "—";
-    overlay.querySelector("#sm-sel-left").style.borderColor = mismatch ? "#E5A00D" : "";
-    overlay.querySelector("#sm-sel-right").style.borderColor = mismatch ? "#E5A00D" : "";
+    const hwInst = overlay._hwData?.installed || {};
+    const curPlate = hwInst["x2d:plate"] || null;
+    const curLNoz = hwInst["x2d:left"] || null;
+    const curRNoz = hwInst["x2d:right"] || null;
+
+    const plateLbl = curPlate ? curPlate.name : (bedType !== "—" ? bedType : "—");
+    const plateEl = overlay.querySelector("#sm-sel-plate-lbl");
+    if (plateEl) plateEl.textContent = plateLbl;
+    const plateIc = overlay.querySelector("#sm-sel-plate-ic");
+    if (plateIc) {
+      plateIc.innerHTML = buildPlateIconSvg(curPlate?.visual_style || "", {
+        size: 16,
+        name: plateLbl,
+        printerId: "x2d",
+        accentColor: curPlate?.accent_color || "",
+      });
+    }
+
+    const hwMm = checkHardwareMismatch(curHass, hwInst, p);
+    const plateBtn = overlay.querySelector("#sm-sel-plate");
+    if (plateBtn) {
+      plateBtn.dataset.tip = curPlate ? formatHardwareTooltip(curPlate) : "Build Plate";
+      plateBtn.style.borderColor = hwMm.plateMismatch ? "#E5A00D" : "";
+    }
+
+    const lName = curLNoz ? curLNoz.name : (lNozObj?.state || "—");
+    const rName = curRNoz ? curRNoz.name : (rNozObj?.state || "—");
+    overlay.querySelector("#sm-sel-left-lbl").textContent = lName;
+    overlay.querySelector("#sm-sel-right-lbl").textContent = rName;
+    const lIc = overlay.querySelector("#sm-sel-left-ic");
+    if (lIc) lIc.innerHTML = nozzleIconSvg(curLNoz?.visual_style || "", { size: 14, name: lName, printerId: "x2d" });
+    const rIc = overlay.querySelector("#sm-sel-right-ic");
+    if (rIc) rIc.innerHTML = nozzleIconSvg(curRNoz?.visual_style || "", { size: 14, name: rName, printerId: "x2d" });
+    const lBtn = overlay.querySelector("#sm-sel-left");
+    const rBtn = overlay.querySelector("#sm-sel-right");
+    lBtn.style.borderColor = (mismatch || hwMm.leftNozzleMismatch) ? "#E5A00D" : "";
+    rBtn.style.borderColor = (mismatch || hwMm.rightNozzleMismatch) ? "#E5A00D" : "";
+    if (curLNoz) lBtn.dataset.tip = formatHardwareTooltip(curLNoz);
+    if (curRNoz) rBtn.dataset.tip = formatHardwareTooltip(curRNoz);
+    const mmBar = overlay.querySelector("#sm-hw-mismatch");
+    if (mmBar) {
+      const msgs = hwMm.messages.slice();
+      if (mismatch && !hwMm.leftNozzleMismatch && !hwMm.rightNozzleMismatch) {
+        const det = st("binary_sensor.x2d_nozzle_size_mismatch")?.attributes?.detail;
+        msgs.push(det ? `Nozzle mismatch: ${det}` : "Nozzle size mismatch detected");
+      }
+      if (msgs.length) {
+        mmBar.style.display = "flex";
+        mmBar.innerHTML = `${mdiIcon("mdi:alert-outline", 14)}<span>${escHtml(msgs.join(" · "))}</span>`;
+      } else {
+        mmBar.style.display = "none";
+      }
+    }
     overlay._lOpts = lNozObj?.attributes?.options || [];
     overlay._rOpts = rNozObj?.attributes?.options || [];
     overlay._lState = lNozObj?.state || "";
     overlay._rState = rNozObj?.state || "";
   };
 
+  const refreshHw = async (force = false) => {
+    try {
+      const data = await loadHardwareInventory(curHass, force);
+      if (data && !data.unsupported) {
+        overlay._hwData = data;
+        applyUpdate(curHass);
+      }
+    } catch (_) {}
+  };
+
   overlay._bhUpdate = applyUpdate;
   applyUpdate(hass);
+  refreshHw(false);
+  installDataTips({ shadowRoot: overlay });
 
   overlay.querySelector("#sm-close")?.addEventListener("click", closeScreenModal);
   overlay.querySelector("#sm-btn-light")?.addEventListener("click", () => {
@@ -568,14 +665,98 @@ export function openScreenModal(hass, prefix = PREFIX_DEFAULT) {
       openPrintModal(curHass, p, curLive, "model3d");
     }
   });
-  overlay.querySelector("#sm-sel-left")?.addEventListener("click", (ev) => {
+  overlay.querySelector("#sm-sel-plate")?.addEventListener("click", (ev) => {
+    const act = isPrinterActiveForHardware(curHass, "x2d", p);
+    if (act.active) {
+      showToast(`Cannot swap X2D build plate while a print is ${act.status || "active"}`, { type: "error" });
+      return;
+    }
     const btn = ev.currentTarget;
+    const hwItems = (overlay._hwData?.items || []).filter((it) => it.kind === "plate" && it.printer_id === "x2d" && it.status !== "retired");
+    if (!hwItems.length) {
+      showToast("Hardware inventory not available yet", { type: "info" });
+      return;
+    }
+    const cur = overlay._hwData?.installed?.["x2d:plate"];
+    const opts = hwItems.map((it) => ({
+      value: String(it.id),
+      label: it.name,
+      sublabel: [it.brand, it.spec].filter(Boolean).join(" · "),
+      iconHtml: buildPlateIconSvg(it.visual_style, { size: 18, name: it.name, printerId: "x2d", accentColor: it.accent_color }),
+    }));
+    openCustomSelectMenu(btn, opts, cur ? String(cur.id) : "", async (val) => {
+      try {
+        await installHardwareSlot(curHass, "x2d:plate", Number(val));
+        await refreshHw(true);
+        const picked = hwItems.find((x) => String(x.id) === String(val));
+        showToast(`Active X2D plate: ${picked?.name || "Updated"}`, { type: "success" });
+      } catch (err) {
+        showToast(`Plate update failed: ${err?.message || err}`, { type: "error" });
+      }
+    }, { minWidth: btn.getBoundingClientRect().width, light: isLightTheme(curHass) });
+  });
+  overlay.querySelector("#sm-sel-left")?.addEventListener("click", (ev) => {
+    const act = isPrinterActiveForHardware(curHass, "x2d", p);
+    if (act.active) {
+      showToast(`Cannot swap X2D nozzle while a print is ${act.status || "active"}`, { type: "error" });
+      return;
+    }
+    const btn = ev.currentTarget;
+    const hwNoz = (overlay._hwData?.items || []).filter((it) => it.kind === "nozzle" && it.printer_id === "x2d" && it.status !== "retired");
+    if (hwNoz.length) {
+      const cur = overlay._hwData?.installed?.["x2d:left"];
+      const opts = [
+        { value: "", label: "None / Empty" },
+        ...hwNoz.map((it) => ({
+          value: String(it.id),
+          label: it.name,
+          sublabel: [it.brand, it.spec].filter(Boolean).join(" · "),
+          iconHtml: nozzleIconSvg(it.visual_style, { size: 15, name: it.name, printerId: "x2d" }),
+        })),
+      ];
+      openCustomSelectMenu(btn, opts, cur ? String(cur.id) : "", async (val) => {
+        try {
+          await installHardwareSlot(curHass, "x2d:left", val ? Number(val) : null);
+          await refreshHw(true);
+        } catch (err) {
+          showToast(`Left nozzle update failed: ${err?.message || err}`, { type: "error" });
+        }
+      }, { minWidth: btn.getBoundingClientRect().width, light: isLightTheme(curHass) });
+      return;
+    }
     openCustomSelectMenu(btn, overlay._lOpts, overlay._lState, (opt) => {
       curHass.callService("input_select", "select_option", { entity_id: "input_select.x2d_left_nozzle", option: opt });
     }, { minWidth: btn.getBoundingClientRect().width, light: isLightTheme(curHass) });
   });
   overlay.querySelector("#sm-sel-right")?.addEventListener("click", (ev) => {
+    const act = isPrinterActiveForHardware(curHass, "x2d", p);
+    if (act.active) {
+      showToast(`Cannot swap X2D nozzle while a print is ${act.status || "active"}`, { type: "error" });
+      return;
+    }
     const btn = ev.currentTarget;
+    const hwNoz = (overlay._hwData?.items || []).filter((it) => it.kind === "nozzle" && it.printer_id === "x2d" && it.status !== "retired");
+    if (hwNoz.length) {
+      const cur = overlay._hwData?.installed?.["x2d:right"];
+      const opts = [
+        { value: "", label: "None / Empty" },
+        ...hwNoz.map((it) => ({
+          value: String(it.id),
+          label: it.name,
+          sublabel: [it.brand, it.spec].filter(Boolean).join(" · "),
+          iconHtml: nozzleIconSvg(it.visual_style, { size: 15, name: it.name, printerId: "x2d" }),
+        })),
+      ];
+      openCustomSelectMenu(btn, opts, cur ? String(cur.id) : "", async (val) => {
+        try {
+          await installHardwareSlot(curHass, "x2d:right", val ? Number(val) : null);
+          await refreshHw(true);
+        } catch (err) {
+          showToast(`Right nozzle update failed: ${err?.message || err}`, { type: "error" });
+        }
+      }, { minWidth: btn.getBoundingClientRect().width, light: isLightTheme(curHass) });
+      return;
+    }
     openCustomSelectMenu(btn, overlay._rOpts, overlay._rState, (opt) => {
       curHass.callService("input_select", "select_option", { entity_id: "input_select.x2d_right_nozzle", option: opt });
     }, { minWidth: btn.getBoundingClientRect().width, light: isLightTheme(curHass) });

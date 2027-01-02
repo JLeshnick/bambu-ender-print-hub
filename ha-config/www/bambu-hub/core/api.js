@@ -1,6 +1,7 @@
 import { TEMP_UNIT } from "./site-config.js";
 import {
   PREFIX_DEFAULT,
+  AMS_TEMP_F_SWITCH_MS,
   downsamplePoints,
   binaryValueAtPoints,
 } from "./util.js";
@@ -155,23 +156,44 @@ export function setApiHass(hass) {
   if (hass?.auth) _activeHass = hass;
 }
 
-async function _fetchAuthedFeedChecked(hass, vaultPath, localPath) {
-  const h = hass || _activeHass;
-  if (h?.auth) {
-    try {
-      const vr = await vaultFetch(h, vaultPath, { cache: "no-store" });
-      if (vr.ok) return { ok: true, data: await vr.json() };
-    } catch (_) {}
+function _resolveHass(hass) {
+  if (hass?.auth) {
+    _activeHass = hass;
+    return hass;
   }
+  if (_activeHass?.auth) return _activeHass;
+  const docHass = typeof document !== "undefined" ? document.querySelector?.("home-assistant")?.hass : null;
+  if (docHass?.auth) {
+    _activeHass = docHass;
+    return docHass;
+  }
+  return hass || _activeHass || docHass || null;
+}
+
+const _etagCache = new Map();
+
+async function _fetchAuthedFeedChecked(hass, vaultPath) {
+  const h = _resolveHass(hass);
+  if (!h?.auth) return { ok: false, data: null };
   try {
-    const lr = await fetch(localPath, { cache: "no-store" });
-    if (lr.ok) return { ok: true, data: await lr.json() };
+    const cached = _etagCache.get(vaultPath);
+    const headers = cached?.etag ? { "If-None-Match": cached.etag } : {};
+    const vr = await vaultFetch(h, vaultPath, { cache: "no-cache", headers });
+    if (vr.status === 304 && cached) {
+      return { ok: true, data: cached.data };
+    }
+    if (vr.ok) {
+      const data = await vr.json();
+      const etag = vr.headers?.get?.("ETag") || "";
+      if (etag) _etagCache.set(vaultPath, { etag, data });
+      return { ok: true, data };
+    }
   } catch (_) {}
   return { ok: false, data: null };
 }
 
-async function _fetchAuthedFeedOrLocal(hass, vaultPath, localPath, fallback) {
-  const res = await _fetchAuthedFeedChecked(hass, vaultPath, localPath);
+async function _fetchAuthedFeed(hass, vaultPath, fallback) {
+  const res = await _fetchAuthedFeedChecked(hass, vaultPath);
   return res.ok ? res.data : fallback;
 }
 
@@ -179,11 +201,10 @@ export async function loadPrintTimeline(force = false, hass = null) {
   const now = Date.now();
   if (!force && _tlCache.data && now - _tlCache.ts < 8000) return _tlCache.data;
   if (!force && _tlCache.promise) return _tlCache.promise;
-  const bust = force ? now : Math.floor(now / 5000);
   _tlCache.promise = Promise.all([
-    _fetchAuthedFeedChecked(hass, `/api/timeline?t=${bust}`, `/local/print_timeline.json?t=${bust}`),
-    _fetchAuthedFeedOrLocal(hass, `/api/projects/index?t=${bust}`, `/local/print_projects.json?t=${bust}`, {}),
-    _fetchAuthedFeedOrLocal(hass, `/api/links/index?t=${bust}`, `/local/print_links.json?t=${bust}`, {}),
+    _fetchAuthedFeedChecked(hass, "/api/timeline"),
+    _fetchAuthedFeed(hass, "/api/projects/index", {}),
+    _fetchAuthedFeed(hass, "/api/links/index", {}),
   ]).then(([tlRes, projIdx, linksData]) => {
     const valid = tlRes.ok && tlRes.data && Array.isArray(tlRes.data.prints);
     const prevPrints = Array.isArray(_tlCache.data?.prints) ? _tlCache.data.prints : [];
@@ -297,10 +318,11 @@ export async function loadPrintQueue(force = false, hass = null) {
   const now = Date.now();
   if (!force && _qCache.data && now - _qCache.ts < 5000) return _qCache.data;
   if (!force && _qCache.promise) return _qCache.promise;
+  const h = _resolveHass(hass);
   _qCache.promise = (async () => {
-    if (hass) {
+    if (h?.auth) {
       try {
-        const vr = await vaultFetch(hass, "/api/queue", { cache: "no-store" });
+        const vr = await vaultFetch(h, "/api/queue", { cache: "no-store" });
         if (vr.ok) {
           const d = await vr.json();
           const res = Array.isArray(d?.items) ? d : { items: [] };
@@ -310,17 +332,7 @@ export async function loadPrintQueue(force = false, hass = null) {
         }
       } catch (_) {}
     }
-    try {
-      const r = await fetch(`/local/print_queue.json?t=${now}`, { cache: "no-store" });
-      if (!r.ok) return _qCache.data || { items: [] };
-      const d = await r.json();
-      const res = Array.isArray(d?.items) ? d : { items: [] };
-      _qCache.data = res;
-      _qCache.ts = Date.now();
-      return res;
-    } catch (_) {
-      return _qCache.data || { items: [] };
-    }
+    return _qCache.data || { items: [] };
   })().finally(() => {
     _qCache.promise = null;
   });
@@ -394,6 +406,7 @@ async function _fetchTelemetryUncached(hass, prefix, startMs, endMs, entityIds, 
         for (const arr of raw) {
           if (!Array.isArray(arr) || !arr.length) continue;
           const eid = arr[0].entity_id;
+          const isAmsTemp = eid.endsWith("_ams_1_temperature");
           if (opts.includeDrying && eid === dryEid) {
             const bpts = arr.map((it) => ({
               ts: it.lu ? Math.round(it.lu * 1000) : Date.parse(it.last_changed || it.last_updated),
@@ -409,6 +422,7 @@ async function _fetchTelemetryUncached(hass, prefix, startMs, endMs, entityIds, 
             if (!Number.isFinite(v)) continue;
             const ts = it.lu ? Math.round(it.lu * 1000) : Date.parse(it.last_changed || it.last_updated);
             if (!Number.isFinite(ts)) continue;
+            if (isAmsTemp && ts < AMS_TEMP_F_SWITCH_MS && v <= 68) v = v * 1.8 + 32;
             pts.push({ ts, v });
           }
           if (pts.length) {
@@ -482,7 +496,7 @@ export async function loadPiHealthAndVersion(force = false, hass = null) {
     return { piHealth: _piCache.piHealth, stackVer: _piCache.stackVer, updated: false };
   }
   if (!force && _piCache.promise) return _piCache.promise;
-  const h = hass || _activeHass;
+  const h = _resolveHass(hass);
   _piCache.promise = (async () => {
     let updated = false;
     if (h?.auth) {
@@ -500,19 +514,6 @@ export async function loadPiHealthAndVersion(force = false, hass = null) {
         }
       } catch (_) {}
     }
-    const [piRes, svRes] = await Promise.allSettled([
-      fetch(`/local/pi_health.json?t=${now}`, { cache: "no-store" }),
-      fetch(`/local/stack_version.json?t=${now}`, { cache: "no-store" }),
-    ]);
-    if (piRes.status === "fulfilled" && piRes.value.ok) {
-      _piCache.piHealth = await piRes.value.json();
-      updated = true;
-    }
-    if (svRes.status === "fulfilled" && svRes.value.ok) {
-      _piCache.stackVer = await svRes.value.json();
-      updated = true;
-    }
-    if (updated) _piCache.ts = Date.now();
     return { piHealth: _piCache.piHealth, stackVer: _piCache.stackVer, dbHealth: _piCache.dbHealth || null, updated };
   })().finally(() => {
     _piCache.promise = null;
@@ -652,5 +653,111 @@ export async function unassignSpoolFromSlot(hass, spoolId) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Unassign HTTP ${res.status}`);
+  return data;
+}
+
+/* =========================================================================
+ * Hardware Inventory API (Build Plates + Nozzles, SQLite v11)
+ * ========================================================================= */
+const _hwCache = { data: null, at: 0, promise: null };
+
+export function invalidateHardwareCache() {
+  _hwCache.data = null;
+  _hwCache.at = 0;
+}
+
+export async function loadHardwareInventory(hass, force = false) {
+  if (!force && _hwCache.data && (Date.now() - _hwCache.at) < 15000) {
+    return _hwCache.data;
+  }
+  if (!force && _hwCache.promise) return _hwCache.promise;
+  const p = (async () => {
+    try {
+      const res = await vaultFetch(hass, "/api/hardware", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 404 && String(data?.error || "").includes("Unknown")) {
+          return { items: [], installed: {}, unsupported: true };
+        }
+        throw new Error(data.error || `Hardware HTTP ${res.status}`);
+      }
+      _hwCache.data = data;
+      _hwCache.at = Date.now();
+      return data;
+    } finally {
+      if (_hwCache.promise === p) _hwCache.promise = null;
+    }
+  })();
+  _hwCache.promise = p;
+  return p;
+}
+
+export async function installHardwareSlot(hass, slot, itemId) {
+  const res = await vaultFetch(hass, "/api/hardware/install", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slot: String(slot), item_id: itemId === "" || itemId == null ? null : Number(itemId) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Install HTTP ${res.status}`);
+  invalidateHardwareCache();
+  try { window.dispatchEvent(new CustomEvent("bambu-hardware-updated", { detail: { slot, item: data.item || null } })); } catch (_) {}
+  return data;
+}
+
+export async function createHardwareItem(hass, payload) {
+  const res = await vaultFetch(hass, "/api/hardware", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Create HTTP ${res.status}`);
+  invalidateHardwareCache();
+  try { window.dispatchEvent(new CustomEvent("bambu-hardware-updated", { detail: { item: data.item || null } })); } catch (_) {}
+  return data;
+}
+
+export async function updateHardwareItem(hass, id, payload) {
+  const res = await vaultFetch(hass, `/api/hardware/${encodeURIComponent(String(id))}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Update HTTP ${res.status}`);
+  invalidateHardwareCache();
+  try { window.dispatchEvent(new CustomEvent("bambu-hardware-updated", { detail: { item: data.item || null } })); } catch (_) {}
+  return data;
+}
+
+export async function deleteHardwareItem(hass, id) {
+  const res = await vaultFetch(hass, `/api/hardware/${encodeURIComponent(String(id))}`, {
+    method: "DELETE",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Delete HTTP ${res.status}`);
+  invalidateHardwareCache();
+  try { window.dispatchEvent(new CustomEvent("bambu-hardware-updated", { detail: { deletedId: id } })); } catch (_) {}
+  return data;
+}
+
+export async function loadHardwareDetails(hass, id) {
+  const res = await vaultFetch(hass, `/api/hardware/${encodeURIComponent(String(id))}/details`, { cache: "no-store" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Details HTTP ${res.status}`);
+  return data;
+}
+
+export async function markHardwareServiced(hass, id, note = "") {
+  const res = await vaultFetch(hass, `/api/hardware/${encodeURIComponent(String(id))}/service`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note: String(note || "") }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Service HTTP ${res.status}`);
+  invalidateHardwareCache();
+  try { window.dispatchEvent(new CustomEvent("bambu-hardware-updated", { detail: { item: data.item || null } })); } catch (_) {}
   return data;
 }

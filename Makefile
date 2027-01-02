@@ -70,6 +70,8 @@ test-js:
 		node tests/js/x2d-state.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/x2d-state.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/ender-state.js").resolve().as_uri())')" "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/util.js").resolve().as_uri())')"; \
 		node tests/js/phase8-edits.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/util.js").resolve().as_uri())')"; \
 		node tests/js/phase8-viewer.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/gcode-parse.js").resolve().as_uri())')"; \
+		node tests/js/hardware-icons.test.mjs "$$(python3 -c 'from pathlib import Path; print(Path("ha-config/www/bambu-hub/core/hardware-icons.js").resolve().as_uri())')"; \
+		node tests/js/live-modal-chamber.test.mjs; \
 	else \
 		echo "==> Skipping JS unit tests (node not installed on host)"; \
 	fi

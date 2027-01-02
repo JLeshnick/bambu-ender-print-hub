@@ -54,7 +54,7 @@ export function installDataTips(card) {
   const find = (ev) => {
     const n = ev.target?.closest?.("[data-tip],[title]");
     if (!n) return null;
-    if (!n.hasAttribute("data-tip") && n.hasAttribute("title") && card._tipTitles) {
+    if (!n.hasAttribute("data-tip") && n.hasAttribute("title")) {
       n.setAttribute("data-tip", n.getAttribute("title")); n.removeAttribute("title");
     }
     return n.hasAttribute("data-tip") ? n : null;

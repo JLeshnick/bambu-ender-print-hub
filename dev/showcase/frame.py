@@ -211,7 +211,10 @@ if __name__ == "__main__":
     hero("hero", "shelf", "ender", "dark", "light")
     growth("print-growing")
     split("light-and-dark", "analytics")
-    for shot, tone in (("shelf", "dark"), ("ender", "light"), ("log", "light"), ("detail-vase", "dark"), ("detail-curves", "dark"),
-                       ("queue", "dark"), ("schedule", "light"), ("breakdown", "dark"), ("telemetry", "dark"), ("system", "light")):
-        card(shot, shot, tone)
-    phones("phones", [("printer", "dark"), ("log", "light"), ("detail-planter", "dark"), ("analytics", "light")], "dark")
+    for shot, tone in (("shelf", "dark"), ("camera", "dark"), ("ender", "light"), ("log", "light"),
+                       ("detail-vase", "dark"), ("detail-louver", "dark"), ("detail-curves", "dark"),
+                       ("queue", "dark"), ("hardware", "dark"), ("schedule", "light"), ("breakdown", "dark"),
+                       ("telemetry", "dark"), ("system", "light")):
+        if (SRC / f"{shot}-desktop-{tone}.png").exists():
+            card(shot, shot, tone)
+    phones("phones", [("printer", "dark"), ("camera", "dark"), ("detail-louver", "dark"), ("analytics", "light")], "dark")

@@ -306,7 +306,7 @@ class TestStackStatsAndCleanup(unittest.TestCase):
         self.assertFalse((ROOT / "ha-config/www/bambu-hub-cards.legacy.js").exists(), "legacy bundle was removed in 10.2; git history is the rollback")
         self.assertFalse((hub_dir / "cards/printer-control.js").exists(), "retired off-dashboard printer-control.js was removed in 11A.5")
         self.assertTrue((hub_dir / "index.js").exists())
-        self.assertEqual(len(list((hub_dir / "cards").glob("*.js"))), 14)
+        self.assertEqual(len(list((hub_dir / "cards").glob("*.js"))), 15)
         bd_src = (hub_dir / "cards/breakdown.js").read_text(encoding="utf-8")
         self.assertIn("loadPrintTimeline", bd_src)
         self.assertNotIn("fetch(`/local/print_timeline.json", bd_src)

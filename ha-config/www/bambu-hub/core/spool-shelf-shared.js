@@ -23,6 +23,7 @@ import {
   stripNativeTitles,
 } from "./util.js";
 import { getEnderActiveSpoolId, getX2dTrayBySpool } from "./printer-filter.js";
+
 import { SITE } from "./site-config.js";
 
 export const ENDER_SPOOL_LOCATION = "Ender S1+ - Spool Holder";
@@ -829,7 +830,7 @@ export function buildSpoolRollHtml(s, hass) {
          draggable="true" data-spool-id="${s.id}" data-search="${escHtml(sHay)}">
       <div class="spool-roll-top">
         <span class="spool-badges">${badges.join("")}</span>
-        <button type="button" class="spool-info-btn" data-info-id="${s.id}" aria-label="Details for ${escHtml(dispName)}" title="Spool details">i</button>
+        <button type="button" class="spool-info-btn" data-info-id="${s.id}" aria-label="Details for ${escHtml(dispName)}" data-tip="Spool details">i</button>
       </div>
       <div class="spool-cyl-wrap">
         <span class="spool-flange"></span>
@@ -948,8 +949,8 @@ export function renderSharedShelfInnerHtml(allSpools, state, hass, titleText = "
       </div>
       ${state.showAdvice ? `
         <div class="shelf-advice-body">
-          ${advice.reorder.slice(0, 6).map((r) => `<span class="shelf-advice-chip low" title="Usable stock: ${Math.round(r.usableG)}g">Low: ${escHtml(r.material)} ${escHtml(r.family)} (${Math.round(r.usableG)}g)</span>`).join("")}
-          ${advice.gaps.slice(0, 6).map((g) => `<span class="shelf-advice-chip gap" title="No usable ${escHtml(g.material)} ${escHtml(g.family)} in stock">Gap: ${escHtml(g.family)}</span>`).join("")}
+          ${advice.reorder.slice(0, 6).map((r) => `<span class="shelf-advice-chip low" data-tip="Usable stock: ${Math.round(r.usableG)}g">Low: ${escHtml(r.material)} ${escHtml(r.family)} (${Math.round(r.usableG)}g)</span>`).join("")}
+          ${advice.gaps.slice(0, 6).map((g) => `<span class="shelf-advice-chip gap" data-tip="No usable ${escHtml(g.material)} ${escHtml(g.family)} in stock">Gap: ${escHtml(g.family)}</span>`).join("")}
         </div>
       ` : ""}
     </div>
@@ -997,10 +998,10 @@ export function renderSharedShelfInnerHtml(allSpools, state, hass, titleText = "
             <input type="text" class="inv-search" data-sh-search="1" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search filament rolls..." value="${escHtml(state.search)}" />
           </div>
           <div class="shelf-search-row">
-            <button type="button" class="inv-sort-btn" data-sh-group="1" style="flex:1;" title="Change shelf grouping">Group: ${escHtml(SHELF_GROUP_LABELS[gKey])} ▾</button>
-            <button type="button" class="inv-sort-btn" data-sh-sort="1" style="flex:1;" title="Change sort order within each group">Sort: ${escHtml(SHELF_SORT_LABELS[sKey])} ▾</button>
-            <button type="button" class="inv-sort-btn ${state.showEmpty ? "active" : ""}" data-sh-empty="1" title="Show or hide empty/archived rolls" aria-pressed="${state.showEmpty ? "true" : "false"}">${state.showEmpty ? "Empty: On" : "Empty: Off"}</button>
-            <button type="button" class="inv-sort-btn" data-sh-reset="1" title="Reset group, sort, filter, search, and empty toggle">Reset</button>
+            <button type="button" class="inv-sort-btn" data-sh-group="1" style="flex:1;" data-tip="Change shelf grouping">Group: ${escHtml(SHELF_GROUP_LABELS[gKey])} ▾</button>
+            <button type="button" class="inv-sort-btn" data-sh-sort="1" style="flex:1;" data-tip="Change sort order within each group">Sort: ${escHtml(SHELF_SORT_LABELS[sKey])} ▾</button>
+            <button type="button" class="inv-sort-btn ${state.showEmpty ? "active" : ""}" data-sh-empty="1" data-tip="Show or hide empty/archived rolls" aria-pressed="${state.showEmpty ? "true" : "false"}">${state.showEmpty ? "Empty: On" : "Empty: Off"}</button>
+            <button type="button" class="inv-sort-btn" data-sh-reset="1" data-tip="Reset group, sort, filter, search, and empty toggle">Reset</button>
           </div>
           <div class="inv-filters">
             ${mats.map((m) => `<button type="button" class="inv-mat-btn ${state.mat === m ? "active" : ""}" data-sh-mat="${escHtml(m)}">${escHtml(m)}</button>`).join("")}
@@ -1479,7 +1480,7 @@ export function openX2dSpoolSheet(spool, hass, lastPrintIdx, { onAssignEnder, on
         <button type="button" id="sheet-edit">Edit / K-Values</button>
         ${x2dSlot ? `<button type="button" class="danger" id="sheet-x2d-unload">Unload X2D</button>` : ""}
         <button type="button" class="${onEnder ? "danger" : "primary"}" id="sheet-ender" style="${empty && !onEnder ? "display:none;" : ""}">${onEnder ? "Unload from S1+" : (x2dSlot ? "Move to S1+" : "Load on Ender S1+")}</button>
-        ${empty && !onEnder ? `<button type="button" class="danger" id="sheet-override" title="Intentionally allow loading this empty roll">Override: allow loading</button>` : ""}
+        ${empty && !onEnder ? `<button type="button" class="danger" id="sheet-override" data-tip="Intentionally allow loading this empty roll">Override: allow loading</button>` : ""}
       </div>
     </div>
   `;

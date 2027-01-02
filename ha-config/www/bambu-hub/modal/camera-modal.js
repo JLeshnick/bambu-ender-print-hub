@@ -4,9 +4,14 @@ import {
   escHtml,
   extractLivePrint,
   fmtDurMs,
+  formatBedType,
+  getLiveBedType,
   isLightTheme,
   mdiIcon,
 } from "../core/util.js";
+import { loadHardwareInventory } from "../core/api.js";
+import { checkHardwareMismatch } from "../core/hardware-icons.js";
+import { installDataTips } from "../core/tip.js";
 import { mountModalShell } from "../core/modal-shell.js";
 import { openPrintModal } from "./print-modal.js";
 
@@ -41,7 +46,7 @@ export function updateCameraModal(hass) {
   }
 }
 
-export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
+export function openCameraModal(hass, prefix = PREFIX_DEFAULT, opts = {}) {
   closeCameraModal();
   if (!hass) return;
 
@@ -129,8 +134,10 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
-        padding: 9px 14px;
+        gap: 12px;
+        height: 48px;
+        box-sizing: border-box;
+        padding: 0 14px;
         background: var(--cm-surface-2);
         border-bottom: 1px solid var(--cm-border);
         flex-shrink: 0;
@@ -143,6 +150,45 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
         font-weight: 700;
         color: var(--cm-text);
       }
+      .bh-cam-hdr-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .bh-cam-seg {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px;
+        border-radius: 4px;
+        background: var(--cm-bg);
+        border: 1px solid var(--cm-border-strong);
+        gap: 2px;
+      }
+      .bh-cam-seg-btn {
+        appearance: none;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 3px;
+        color: var(--cm-muted);
+        height: 24px;
+        padding: 0 9px;
+        font-size: 11.5px;
+        font-weight: 700;
+        font-family: inherit;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
+      .bh-cam-seg-btn:hover:not(:disabled) { color: var(--cm-text); }
+      .bh-cam-seg-btn.active {
+        background: var(--cm-accent-bg);
+        border-color: var(--cm-accent-bd);
+        color: var(--cm-accent-fg);
+      }
+      .bh-cam-seg-btn:disabled { opacity: 0.42; cursor: default; }
       .bh-cam-close {
         appearance: none;
         background: var(--cm-surface);
@@ -320,12 +366,17 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
     </style>
     <div class="bh-cam-dialog">
       <div class="bh-cam-hdr">
-        <div class="bh-cam-title">
-          ${mdiIcon("mdi:cctv", 18)}
-          <span>Chamber Camera</span>
-          <span class="bh-cm-badge" id="cm-hdr-badge">STANDBY</span>
+        <div class="bh-cam-title" id="cm-hdr-title-wrap">
+          <span id="cm-hdr-swatches" style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0;"></span>
+          <span id="cm-hdr-title">Chamber · Idle</span>
         </div>
-        <button type="button" class="bh-cam-close" id="cm-close" aria-label="Close camera modal">${mdiIcon("mdi:close", 16)}</button>
+        <div class="bh-cam-hdr-right">
+          <div class="bh-cam-seg" role="tablist" aria-label="Chamber view mode">
+            <button type="button" class="bh-cam-seg-btn active" role="tab" aria-selected="true" id="cm-tab-cam" data-tip="Viewing live chamber camera">${mdiIcon("mdi:cctv", 14)}<span>Live Camera</span></button>
+            <button type="button" class="bh-cam-seg-btn" role="tab" aria-selected="false" id="cm-tab-3d" data-tip="Switch to live 3D model and layer G-code">${mdiIcon("mdi:cube-scan", 14)}<span>Live 3D</span></button>
+          </div>
+          <button type="button" class="bh-cam-close" id="cm-close" aria-label="Close camera modal" data-tip="Close (Esc)">${mdiIcon("mdi:close", 16)}</button>
+        </div>
       </div>
       <div class="bh-cam-body">
         <div class="bh-cam-stage" id="cm-stage"></div>
@@ -333,7 +384,7 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
           <div class="bh-cm-banner" id="cm-banner"></div>
           <div class="bh-cm-ctrls">
             <button type="button" class="bh-cm-btn" id="cm-btn-light"></button>
-            <button type="button" class="bh-cm-btn" id="cm-btn-cam" title="Turning the camera off also disables finish photos and alert photos"></button>
+            <button type="button" class="bh-cm-btn" id="cm-btn-cam" data-tip="Turning the camera off also disables finish photos and alert photos"></button>
           </div>
           <div class="bh-cm-therms">
             <div class="bh-cm-tcell"><div class="bh-cm-tlbl">Left Nozzle</div><div class="bh-cm-tval" id="cm-t-l">—</div></div>
@@ -355,6 +406,7 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
   `;
 
   document.body.appendChild(overlay);
+  installDataTips({ shadowRoot: overlay });
   _activeCamModal = overlay;
 
   let curHass = hass;
@@ -364,6 +416,7 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
   let inFlight = false;
   let failCount = 0;
   let hasFrame = false;
+  let hwInstalled = null;
   const stopPolling = () => {
     if (myPollTimer) { clearTimeout(myPollTimer); myPollTimer = null; }
     if (_camPollTimer) { clearTimeout(_camPollTimer); _camPollTimer = null; }
@@ -560,18 +613,34 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
     const bTemp = parseFloat(st(`sensor.${p}_bed_temperature`)?.state ?? "");
     const cTemp = parseFloat(st(`sensor.${p}_chamber_temperature`)?.state ?? "");
     const actNoz = st(`sensor.${p}_active_nozzle`)?.state || "—";
-    const bedType = st(`sensor.${p}_active_bed_type`)?.state || st(`sensor.${p}_bed_type`)?.state || "—";
+    const bedRaw = getLiveBedType(curHass, p);
+    const bedFormatted = formatBedType(bedRaw);
+    const installedPlate = hwInstalled?.["x2d:plate"] || null;
+    const hwMismatch = hwInstalled ? checkHardwareMismatch(curHass, hwInstalled, p) : { plateMismatch: "" };
     const airduct = st(`sensor.${p}_airduct_mode`)?.state || "—";
     const spdRaw = st(`sensor.${p}_speed_profile`)?.state || "";
     const live = extractLivePrint(curHass, p);
 
     renderCameraStage(camOn, camObj);
 
-    const hdrBadge = overlay.querySelector("#cm-hdr-badge");
-    if (hdrBadge) {
-      const camUnavail = camOn && isCamEntityUnavailable(camObj);
-      hdrBadge.className = `bh-cm-badge ${live ? (live.isPaused ? "warn" : "live") : (camUnavail ? "warn" : (camOn ? "live" : ""))}`;
-      hdrBadge.textContent = live ? `${live.status.toUpperCase()} · ${live.progress}%` : (camUnavail ? "CAM UNAVAILABLE" : (camOn ? "LIVE" : "CAM OFF"));
+    const hdrTitle = overlay.querySelector("#cm-hdr-title");
+    const hdrSwatches = overlay.querySelector("#cm-hdr-swatches");
+    if (hdrTitle) {
+      hdrTitle.textContent = live ? (live.name || "Active Print") : "Chamber · Idle";
+    }
+    if (hdrSwatches) {
+      if (live) {
+        const cols = Array.isArray(live.colors) && live.colors.length ? live.colors : [live.color || "#36E875"];
+        hdrSwatches.innerHTML = cols.slice(0, 4).map((c) => `<span style="display:inline-block;width:11px;height:11px;border-radius:2px;background:${escHtml(c)};border:1px solid rgba(255,255,255,0.3);"></span>`).join("");
+      } else {
+        hdrSwatches.innerHTML = mdiIcon("mdi:cctv", 16);
+      }
+    }
+
+    const tab3d = overlay.querySelector("#cm-tab-3d");
+    if (tab3d) {
+      tab3d.disabled = !live;
+      tab3d.setAttribute("data-tip", live ? "Switch to live 3D model and layer G-code" : "Live 3D is available during an active print");
     }
 
     const banner = overlay.querySelector("#cm-banner");
@@ -585,23 +654,13 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
         </div>
         <div style="font-size:12.5px;font-weight:700;overflow:visible;white-space:normal;overflow-wrap:anywhere;">${escHtml(live.name)}</div>
         <div class="bh-cm-prog"><div class="bh-cm-prog-fill" style="width:${live.progress}%;"></div></div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px;">
-          <span style="font-size:11px;color:var(--cm-subtle);">${spdProf && spdProf !== "Unknown" ? escHtml(spdProf) : "Active job"}</span>
-          <button type="button" class="bh-cm-btn info" id="cm-btn-3d" style="padding:4px 8px;font-size:11px;">3D / G-Code</button>
-        </div>
+        <div style="font-size:11px;color:var(--cm-subtle);">${spdProf && spdProf !== "Unknown" ? escHtml(spdProf) : "Active job"}</div>
       ` : `
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <span class="bh-cm-badge">IDLE · READY</span>
           <span style="font-size:11px;color:var(--cm-subtle);">Standby · MQTT</span>
         </div>
       `;
-      banner.querySelector("#cm-btn-3d")?.addEventListener("click", () => {
-        const curLive = extractLivePrint(curHass, p);
-        if (curLive) {
-          closeCameraModal();
-          openPrintModal(curHass, p, curLive, "model3d");
-        }
-      });
     }
 
     const btnLight = overlay.querySelector("#cm-btn-light");
@@ -628,7 +687,20 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
     doorEl.textContent = doorOpen ? "Open" : "Closed";
     doorEl.style.color = doorOpen ? "var(--cm-warn-fg)" : "var(--cm-accent-fg)";
     overlay.querySelector("#cm-noz").textContent = actNoz;
-    overlay.querySelector("#cm-bed").textContent = bedType;
+    const bedEl = overlay.querySelector("#cm-bed");
+    if (bedEl) {
+      if (installedPlate?.name) {
+        const subLine = bedFormatted
+          ? `<div style="font-size:10px;font-weight:500;color:${hwMismatch.plateMismatch ? "var(--cm-warn-fg)" : "var(--cm-subtle)"};margin-top:1px;">Slicer: ${escHtml(bedFormatted)}</div>`
+          : "";
+        bedEl.innerHTML = `${escHtml(installedPlate.name)}${subLine}`;
+        bedEl.setAttribute("data-tip", hwMismatch.plateMismatch || `Installed: ${installedPlate.name}${bedFormatted ? ` · Slicer: ${bedFormatted}` : ""}`);
+      } else {
+        bedEl.textContent = bedFormatted || "—";
+        if (bedFormatted) bedEl.setAttribute("data-tip", bedFormatted);
+        else bedEl.removeAttribute("data-tip");
+      }
+    }
     overlay.querySelector("#cm-air").textContent = airduct;
     const amsHum = st(`sensor.${p}_ams_1_humidity`)?.state ?? "—";
     const amsHumIdx = st(`sensor.${p}_ams_1_humidity_index`)?.state ?? "";
@@ -643,7 +715,27 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
   overlay._bhUpdate = applyUpdate;
   applyUpdate(hass);
 
+  const loadHw = (force = false) => {
+    loadHardwareInventory(curHass, force)
+      .then((data) => {
+        if (disposed || _activeCamModal !== overlay) return;
+        hwInstalled = data?.installed && typeof data.installed === "object" ? data.installed : {};
+        applyUpdate(curHass);
+      })
+      .catch(() => {});
+  };
+  loadHw(false);
+  const onHwUpdated = () => loadHw(true);
+  window.addEventListener("bambu-hardware-updated", onHwUpdated);
+
   overlay.querySelector("#cm-close")?.addEventListener("click", closeCameraModal);
+  overlay.querySelector("#cm-tab-3d")?.addEventListener("click", () => {
+    const curLive = extractLivePrint(curHass, p);
+    if (!curLive) return;
+    // Mount Live 3D modal before closing Camera modal so backdrop never flashes.
+    openPrintModal(curHass, p, curLive, "model3d", null, { pushHistory: false });
+    closeCameraModal();
+  });
   overlay.querySelector("#cm-btn-light")?.addEventListener("click", () => {
     curHass.callService("light", "toggle", { entity_id: `light.${p}_chamber_light` });
   });
@@ -656,12 +748,14 @@ export function openCameraModal(hass, prefix = PREFIX_DEFAULT) {
     hostEl: overlay,
     backdropEl: overlay,
     focusEl: overlay.querySelector("#cm-close"),
+    pushHistory: opts?.pushHistory !== false,
     onRequestClose: () => closeCameraModal(),
     onCleanup: () => {
       disposed = true;
       stopPolling();
       clearInterval(staleTicker);
       document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("bambu-hardware-updated", onHwUpdated);
     },
   });
 }

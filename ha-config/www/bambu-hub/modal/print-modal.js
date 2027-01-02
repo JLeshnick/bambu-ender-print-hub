@@ -7,6 +7,7 @@ import {
   parseHaEventArchive,
 } from "./print-modal-events.js";
 import { installDataTips } from "../core/tip.js";
+import { buildPlateIconSvg, checkHardwareMismatch, nozzleIconSvg } from "../core/hardware-icons.js";
 import { mountModalShell } from "../core/modal-shell.js";
 import {
   attachChartTouchScrub,
@@ -21,6 +22,7 @@ import {
   fmtBytes,
   fmtClock,
   fmtDurMs,
+  formatBedType,
   getPrintColors,
   getTagPalette,
   getTagPresets,
@@ -40,6 +42,7 @@ import {
 } from "../core/util.js";
 import {
   callQueueAction,
+  loadHardwareInventory,
   loadSpoolmanInventory,
   deleteProjectFile,
   downloadProjectFile,
@@ -383,13 +386,25 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       }
       .m-hdr {
         display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
-        padding: 12px 16px; background: var(--secondary-background-color, #111419); border-bottom: 1px solid var(--ha-card-border-color, rgba(255,255,255,0.08));
+        min-height: 48px; box-sizing: border-box;
+        padding: 0 14px; background: var(--secondary-background-color, #111419); border-bottom: 1px solid var(--ha-card-border-color, rgba(255,255,255,0.08));
       }
-      .m-title { font-size: var(--bh-fs-lg); font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex: 1; min-width: 0; }
+      .m-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex: 1; min-width: 0; }
       .m-close {
         appearance: none; flex-shrink: 0; background: var(--input-fill-color, #1E232B); color: var(--primary-text-color, #D8DFE8); border: 1px solid var(--ha-card-border-color, rgba(255,255,255,0.14));
-        border-radius: 3px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--bh-fs-lg); cursor: pointer;
+        border-radius: 4px; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--bh-fs-lg); cursor: pointer;
       }
+      .m-seg {
+        display: inline-flex; align-items: center; padding: 2px; gap: 2px;
+        border-radius: 4px; background: var(--bh-surface-0, #111419); border: 1px solid var(--bh-border-strong, rgba(255,255,255,0.18));
+      }
+      .m-seg-btn {
+        appearance: none; background: transparent; border: 1px solid transparent; border-radius: 3px;
+        color: var(--bh-text-muted, #9AA3B0); height: 24px; padding: 0 9px; font-size: 11.5px; font-weight: 700;
+        font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+      }
+      .m-seg-btn:hover:not(:disabled) { color: var(--bh-text, #EEF2F6); }
+      .m-seg-btn.active { background: rgba(0,200,77,0.14); border-color: rgba(0,200,77,0.48); color: var(--bh-accent-fg, #36E875); cursor: default; }
       @media (hover: hover) { .m-close:hover { background: rgba(224,82,82,0.22); color: var(--primary-text-color); } }
       .m-body {
         flex: 1;
@@ -656,10 +671,16 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         <div class="m-hdr">
           <div class="m-title">
             <span style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">${swatches}</span>
-            <span id="hdr-print-title" style="flex:1 1 auto;min-width:0;overflow:visible;white-space:normal;overflow-wrap:anywhere;">${p.isLive ? "● LIVE:" : `#${escHtml(p.id)} ·`} ${escHtml(p.name)}</span>
-            <span id="hdr-status-badge" class="badge ${p.status === "Failed" ? "failed" : p.status === "Cancelled" ? "cancelled" : ""}" style="flex-shrink:0;">${escHtml(p.status)}</span>
+            <span id="hdr-print-title" style="flex:1 1 auto;min-width:0;overflow:visible;white-space:normal;overflow-wrap:anywhere;">${p.isLive ? escHtml(p.name) : `#${escHtml(p.id)} · ${escHtml(p.name)}`}</span>
+            ${p.isLive ? "" : `<span id="hdr-status-badge" class="badge ${p.status === "Failed" ? "failed" : p.status === "Cancelled" ? "cancelled" : ""}" style="flex-shrink:0;">${escHtml(p.status)}</span>`}
           </div>
-          <div class="m-hdr-actions">
+          <div class="m-hdr-actions" style="gap:8px;">
+            ${p.isLive && !isEnderPrint ? `
+              <div class="m-seg" role="tablist" aria-label="Chamber view mode">
+                <button type="button" class="m-seg-btn" role="tab" aria-selected="false" id="btn-live-to-cam" data-tip="Switch to live chamber camera">${mdiIcon("mdi:cctv", 14)}<span>Live Camera</span></button>
+                <button type="button" class="m-seg-btn active" role="tab" aria-selected="true" disabled data-tip="Viewing live 3D model and layer G-code">${mdiIcon("mdi:cube-scan", 14)}<span>Live 3D</span></button>
+              </div>
+            ` : ""}
             ${hasNav ? `
               <div class="m-nav-grp">
                 <button type="button" class="m-nav-btn" id="btn-prev-p" ${navIdx <= 0 ? "disabled" : ""} aria-label="Previous print" data-tip="Previous print (←)">${mdiIcon("mdi:chevron-left", 16)}</button>
@@ -678,6 +699,17 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
             <div class="m-stage" id="m-stage"></div>
           </div>
           <div class="m-info">
+            ${p.isLive ? `
+              <div class="spec" id="live-prog-strip" style="padding:7px 2px 9px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:var(--bh-fs-xs);margin-bottom:5px;">
+                  <span id="live-stage-txt" style="font-weight:700;color:var(--bh-accent-fg,#36E875);text-transform:uppercase;letter-spacing:0.04em;">${escHtml(p.stage || p.status || "Printing")}</span>
+                  <span id="live-layer-txt" style="font-weight:700;color:var(--bh-text);">${p.totLayer > 0 ? `L ${p.curLayer}/${p.totLayer}` : ""}${p.totLayer > 0 ? " · " : ""}${Math.round(Number(p.progress) || 0)}%</span>
+                </div>
+                <div style="height:5px;border-radius:3px;background:var(--bh-border,rgba(255,255,255,0.12));overflow:hidden;">
+                  <div id="live-prog-fill" style="height:100%;width:${Math.min(100, Math.max(0, Math.round(Number(p.progress) || 0)))}%;background:${p.isPaused ? "var(--bh-warn-fg,#FBBF24)" : "var(--bh-accent-fg,#36E875)"};transition:width 0.35s ease;"></div>
+                </div>
+              </div>
+            ` : ""}
             ${!p.isLive && p.id != null ? `
               <div style="display:flex;justify-content:space-between;align-items:center;">
                 <span style="font-size:var(--bh-fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--bh-text-muted);">Print Record</span>
@@ -708,6 +740,35 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
                   <div id="edit-spool-pickers" style="display:flex;flex-direction:column;gap:4px;"></div>
                   <input type="text" class="m-edit-in" id="edit-spool-id" placeholder="e.g. 24 or 19, 24" value="${escHtml(p.spool_id || "")}" style="margin-top:4px;" />
                   <div style="font-size:10px;color:var(--bh-text-muted);margin-top:2px;">Changing spools or weight updates Spoolman inventory, cost &amp; analytics (with confirmation before saving).</div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                  <div>
+                    <div class="m-edit-lbl">Build Plate</div>
+                    <button type="button" class="btn" id="edit-plate-sel" style="width:100%;max-width:100%;box-sizing:border-box;height:auto;min-height:28px;padding:4px 8px;justify-content:space-between;gap:6px;text-align:left;">
+                      <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden;"><span id="edit-plate-ic" style="flex-shrink:0;"></span><span id="edit-plate-lbl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(p.bed || "— Select build plate —")}</span></span>
+                      <span style="opacity:0.6;font-size:10px;flex-shrink:0;">▼</span>
+                    </button>
+                  </div>
+                  <div>
+                    <div class="m-edit-lbl">${isEnderPrint ? "Installed Nozzle" : "Left Nozzle"}</div>
+                    <button type="button" class="btn" id="edit-lnoz-sel" style="width:100%;max-width:100%;box-sizing:border-box;height:auto;min-height:28px;padding:4px 8px;justify-content:space-between;gap:6px;text-align:left;">
+                      <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden;"><span id="edit-lnoz-ic" style="flex-shrink:0;"></span><span id="edit-lnoz-lbl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(p.left_nozzle || "— None —")}</span></span>
+                      <span style="opacity:0.6;font-size:10px;flex-shrink:0;">▼</span>
+                    </button>
+                  </div>
+                  ${isEnderPrint ? "" : `
+                    <div>
+                      <div class="m-edit-lbl">Right Nozzle</div>
+                      <button type="button" class="btn" id="edit-rnoz-sel" style="width:100%;max-width:100%;box-sizing:border-box;height:auto;min-height:28px;padding:4px 8px;justify-content:space-between;gap:6px;text-align:left;">
+                        <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden;"><span id="edit-rnoz-ic" style="flex-shrink:0;"></span><span id="edit-rnoz-lbl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(p.right_nozzle || "— None —")}</span></span>
+                        <span style="opacity:0.6;font-size:10px;flex-shrink:0;">▼</span>
+                      </button>
+                    </div>
+                  `}
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--bh-text-muted);cursor:pointer;user-select:none;margin-top:2px;">
+                    <input type="checkbox" id="edit-also-install" style="margin:0;accent-color:#00AE42;" />
+                    <span>Also set as currently installed on printer</span>
+                  </label>
                 </div>
                 <div>
                   <div class="m-edit-lbl">Notes</div>
@@ -742,9 +803,9 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
               <div class="spec"><div class="spec-lbl">Started</div><div class="spec-val" id="spec-started-val">${fmtClock(p.start_ms, true)}</div></div>
               <div class="spec"><div class="spec-lbl" id="spec-eta-lbl">${p.isLive ? "ETA" : "Finished"}</div><div class="spec-val" id="spec-eta-val">${(p.isLive ? p.eta_ms : p.end_ms) ? fmtClock(p.isLive ? p.eta_ms : p.end_ms, true) : "—"}</div></div>
               <div class="spec"><div class="spec-lbl">Duration</div><div class="spec-val" id="spec-dur-val">${escHtml(p.duration)}</div></div>
-              <div class="spec"><div class="spec-lbl">Filament Used</div><div class="spec-val" id="spec-weight-val">${p.weight_g} g</div></div>
-              <div class="spec"><div class="spec-lbl">Est. Cost</div><div class="spec-val" id="spec-cost-val">$${Number(p.cost || 0).toFixed(2)}</div></div>
-              <div class="spec"><div class="spec-lbl">Build Plate</div><div class="spec-val">${escHtml(p.bed || "—")}</div></div>
+              <div class="spec"><div class="spec-lbl" id="spec-weight-lbl">${p.isLive ? "Filament (Est.)" : "Filament Used"}</div><div class="spec-val" id="spec-weight-val">${p.weight_g} g</div></div>
+              <div class="spec"><div class="spec-lbl" id="spec-cost-lbl">${p.isLive ? "Cost (Est.)" : "Est. Cost"}</div><div class="spec-val" id="spec-cost-val" ${p.isLive ? `data-tip="Estimated from live print progress × total slicer weight × Spoolman $/g"` : ""}>${p.isLive && !Number(p.cost) ? "—" : `$${Number(p.cost || 0).toFixed(2)}`}</div></div>
+              <div class="spec"><div class="spec-lbl">Build Plate</div><div class="spec-val" id="spec-bed-val">${escHtml(p.bed || "—")}</div></div>
             </div>
             ${_buildCalibrationHtml()}
             <div class="spec">
@@ -773,7 +834,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
             </div>
             <div class="spec">
               <div class="spec-lbl">Extruder / Nozzle Breakdown</div>
-              <div class="spec-val">${nozStr}</div>
+              <div class="spec-val" id="spec-noz-val">${nozStr}</div>
             </div>
             ${(() => {
               const evs = Array.isArray(p.events) ? p.events : [];
@@ -1105,8 +1166,14 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
     });
   };
 
+  let scrubbedLayerInfo = null;
+  let refreshLiveSpecsFn = null;
   let tabSeq = 0;
   const showTab = async (key) => {
+    if (key !== "model3d" && scrubbedLayerInfo) {
+      scrubbedLayerInfo = null;
+      refreshLiveSpecsFn?.();
+    }
     const myTabSeq = ++tabSeq;
     const isStale = () => modalDisposed || myTabSeq !== tabSeq;
     stopModal3D();
@@ -1451,6 +1518,10 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
           light: Boolean(hass?.themes?.darkMode === false),
           currentLayer: p.isLive ? (Number(p.curLayer) || 0) : 0,
           openSelectMenu: openCustomSelectMenu,
+          onLayerChange: p.isLive ? (info) => {
+            scrubbedLayerInfo = info && !info.isLiveLayer ? info : null;
+            refreshLiveSpecsFn?.();
+          } : null,
         });
         if (isStale()) {
           try { cleanup3d?.(); } catch (_) {}
@@ -1637,6 +1708,10 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
   const editBtn = sr.getElementById("btn-edit-print");
   if (editBox && editBtn) {
     let draftStatus = p.status || "Success";
+    let draftPlateId = p.plate_id != null ? String(p.plate_id) : "";
+    let draftLeftNozId = p.left_nozzle_id != null ? String(p.left_nozzle_id) : "";
+    let draftRightNozId = p.right_nozzle_id != null ? String(p.right_nozzle_id) : "";
+    let hwInvCache = null;
     let pendingEdit = null;
     let editBase = null;
     const confirmBox = sr.getElementById("edit-confirm-box");
@@ -1645,18 +1720,58 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       pendingEdit = null;
       if (confirmBox) confirmBox.style.display = "none";
     };
+    const renderHwEditButtons = () => {
+      const prKey = isEnderPrint ? "ender_s1_plus" : "x2d";
+      const items = Array.isArray(hwInvCache?.items) ? hwInvCache.items : [];
+      const findById = (id) => (id ? items.find((x) => String(x.id) === String(id)) : null);
+      const pl = findById(draftPlateId);
+      const ln = findById(draftLeftNozId);
+      const rn = findById(draftRightNozId);
+      const pLbl = sr.getElementById("edit-plate-lbl");
+      const pIc = sr.getElementById("edit-plate-ic");
+      const plName = pl ? pl.name : (draftPlateId === "" && editBase && editBase.plate_id !== "" ? "— None —" : (p.bed || "— Select build plate —"));
+      if (pLbl) pLbl.textContent = plName;
+      if (pIc) pIc.innerHTML = buildPlateIconSvg(pl?.visual_style || p.plate_style || "", { size: 16, name: plName, printerId: prKey, accentColor: pl?.accent_color || p.plate_color || "" });
+      const lLbl = sr.getElementById("edit-lnoz-lbl");
+      const lIc = sr.getElementById("edit-lnoz-ic");
+      const lName = ln ? ln.name : (draftLeftNozId === "" && editBase && editBase.left_nozzle_id !== "" ? "— None —" : (p.left_nozzle || "— None —"));
+      if (lLbl) lLbl.textContent = lName;
+      if (lIc) lIc.innerHTML = nozzleIconSvg(ln?.visual_style || "", { size: 14, name: lName, printerId: prKey });
+      const rLbl = sr.getElementById("edit-rnoz-lbl");
+      const rIc = sr.getElementById("edit-rnoz-ic");
+      if (rLbl) {
+        const rName = rn ? rn.name : (draftRightNozId === "" && editBase && editBase.right_nozzle_id !== "" ? "— None —" : (p.right_nozzle || "— None —"));
+        rLbl.textContent = rName;
+        if (rIc) rIc.innerHTML = nozzleIconSvg(rn?.visual_style || "", { size: 14, name: rName, printerId: prKey });
+      }
+    };
+    const ensureHwInv = async () => {
+      if (hwInvCache !== null) return;
+      try {
+        const data = await loadHardwareInventory(hass, false);
+        hwInvCache = data && !data.unsupported ? data : { items: [] };
+      } catch (_) {
+        hwInvCache = { items: [] };
+      }
+      renderHwEditButtons();
+    };
     const syncEditFields = () => {
       draftStatus = p.status || "Success";
+      draftPlateId = p.plate_id != null ? String(p.plate_id) : "";
+      draftLeftNozId = p.left_nozzle_id != null ? String(p.left_nozzle_id) : "";
+      draftRightNozId = p.right_nozzle_id != null ? String(p.right_nozzle_id) : "";
       editBox.querySelectorAll(".st-pill").forEach((b) => b.classList.toggle("active", b.dataset.st === draftStatus));
       const wIn = sr.getElementById("edit-weight");
       const cIn = sr.getElementById("edit-cost");
       const sIn = sr.getElementById("edit-spool-id");
       const nIn = sr.getElementById("edit-notes");
+      const aiIn = sr.getElementById("edit-also-install");
       const msg = sr.getElementById("edit-save-msg");
       if (wIn) wIn.value = String(Number(p.weight_g || 0));
       if (cIn) cIn.value = Number(p.cost || 0).toFixed(2);
       if (sIn) sIn.value = p.spool_id || "";
       if (nIn) nIn.value = p.notes || "";
+      if (aiIn) aiIn.checked = false;
       if (msg) msg.textContent = "";
       editBase = {
         status: p.status || "Success",
@@ -1664,10 +1779,14 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         cost: Number(p.cost || 0),
         spool_id: String(p.spool_id || "").trim(),
         notes: String(p.notes || "").trim(),
+        plate_id: draftPlateId,
+        left_nozzle_id: draftLeftNozId,
+        right_nozzle_id: draftRightNozId,
       };
       draftSpoolSlots = null;
       hideConfirm();
       renderSpoolPickers();
+      renderHwEditButtons();
     };
     let spoolInvCache = null;
     let draftSpoolSlots = null;
@@ -1787,6 +1906,9 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       return draftStatus !== editBase.status
         || nVal !== editBase.notes
         || newSids !== oldSids
+        || draftPlateId !== editBase.plate_id
+        || draftLeftNozId !== editBase.left_nozzle_id
+        || draftRightNozId !== editBase.right_nozzle_id
         || (Number.isFinite(wVal) && Math.abs(wVal - editBase.weight_g) > 0.05)
         || (Number.isFinite(cVal) && Math.abs(cVal - editBase.cost) >= 0.01);
     };
@@ -1809,6 +1931,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         hideDiscard();
         syncEditFields();
         ensureSpoolInv();
+        ensureHwInv();
         editBox.classList.add("open");
         editBtn.innerHTML = "Close";
         return;
@@ -1823,6 +1946,7 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
     if (opts?.openEdit && !editBox.classList.contains("open")) {
       syncEditFields();
       ensureSpoolInv();
+      ensureHwInv();
       editBox.classList.add("open");
       editBtn.innerHTML = "Close";
       requestAnimationFrame(() => {
@@ -1840,6 +1964,42 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
         el.addEventListener("input", hideConfirm);
         el.addEventListener("change", hideConfirm);
       }
+    });
+    const _openHwPicker = (btn, kind, curVal, onPick) => {
+      const prKey = isEnderPrint ? "ender_s1_plus" : "x2d";
+      const all = (hwInvCache?.items || []).filter((it) => it.kind === kind && it.printer_id === prKey);
+      if (!all.length) {
+        showToast("Hardware inventory not loaded yet", { type: "info" });
+        return;
+      }
+      const opts = [
+        { value: "", label: "— None —" },
+        ...all.map((it) => ({
+          value: String(it.id),
+          label: `${it.name}${it.status === "retired" ? " [retired]" : ""}`,
+          sublabel: [it.brand, it.spec].filter(Boolean).join(" · "),
+          iconHtml: kind === "plate"
+            ? buildPlateIconSvg(it.visual_style, { size: 18, name: it.name, printerId: prKey, accentColor: it.accent_color })
+            : nozzleIconSvg(it.visual_style, { size: 15, name: it.name, printerId: prKey }),
+        })),
+      ];
+      openCustomSelectMenu(btn, opts, curVal, (val) => {
+        onPick(val);
+        hideConfirm();
+        renderHwEditButtons();
+      }, { minWidth: 220, light: isLightTheme(hass) });
+    };
+    sr.getElementById("edit-plate-sel")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      _openHwPicker(ev.currentTarget, "plate", draftPlateId, (val) => { draftPlateId = val; });
+    });
+    sr.getElementById("edit-lnoz-sel")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      _openHwPicker(ev.currentTarget, "nozzle", draftLeftNozId, (val) => { draftLeftNozId = val; });
+    });
+    sr.getElementById("edit-rnoz-sel")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      _openHwPicker(ev.currentTarget, "nozzle", draftRightNozId, (val) => { draftRightNozId = val; });
     });
     sr.getElementById("btn-edit-cancel")?.addEventListener("click", () => {
       requestActionIfClean(() => {
@@ -1931,6 +2091,22 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
           nVal.textContent = p.notes || "";
           nWrap.style.display = p.notes ? "" : "none";
         }
+        const bedSpec = sr.getElementById("spec-bed-val");
+        if (bedSpec) {
+          bedSpec.textContent = p.bed || "—";
+        }
+        const nozSpec = sr.getElementById("spec-noz-val");
+        if (nozSpec) {
+          nozSpec.innerHTML = isEnderPrint
+            ? (p.left_nozzle ? `${escHtml(p.left_nozzle)}${p.weight_g ? ` (${escHtml(p.weight_g)}g)` : ""}` : "0.4mm")
+            : ([
+                p.left_nozzle ? `L: ${escHtml(p.left_nozzle)}${p.left_g ? ` (${escHtml(p.left_g)}g)` : ""}` : "",
+                p.right_nozzle ? `R: ${escHtml(p.right_nozzle)}${p.right_g ? ` (${escHtml(p.right_g)}g)` : ""}` : "",
+              ].filter(Boolean).join("<br>") || "—");
+        }
+        if (payload.also_install) {
+          try { window.dispatchEvent(new CustomEvent("bambu-hardware-updated", { detail: { fromPrintId: p.id } })); } catch (_) {}
+        }
         editBox.classList.remove("open");
         editBtn.innerHTML = editBtnHtml;
         showToast(`Updated Print #${p.id}`, { type: "success" });
@@ -1967,6 +2143,12 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
       if (spoolChanged) fields.spool_id = spoolVal;
       if (weightChanged) fields.weight_g = weightVal;
       if (costChanged) fields.cost = costVal;
+      if (draftPlateId !== base.plate_id) fields.plate_id = draftPlateId ? Number(draftPlateId) : null;
+      if (draftLeftNozId !== base.left_nozzle_id) fields.left_nozzle_id = draftLeftNozId ? Number(draftLeftNozId) : null;
+      if (!isEnderPrint && draftRightNozId !== base.right_nozzle_id) fields.right_nozzle_id = draftRightNozId ? Number(draftRightNozId) : null;
+      if (sr.getElementById("edit-also-install")?.checked && (fields.plate_id !== undefined || fields.left_nozzle_id !== undefined || fields.right_nozzle_id !== undefined)) {
+        fields.also_install = true;
+      }
       return {
         fields,
         spoolChanged,
@@ -2220,35 +2402,280 @@ export function openPrintModal(hass, prefix, printObj, initialTab = null, navLis
   });
 
   if (p.isLive) {
-    host._bhUpdateLive = (nextHass) => {
-      if (modalDisposed || !nextHass) return;
-      const liveNow = extractLivePrint(nextHass, prefix);
-      const badgeEl = sr.getElementById("hdr-status-badge");
-      const titleEl = sr.getElementById("hdr-print-title");
-      const etaLblEl = sr.getElementById("spec-eta-lbl");
+    let curHass = hass;
+    let liveSpools = null;
+    let liveHw = null;
+
+    const matchActiveSpool = (slotKey) => {
+      if (!Array.isArray(liveSpools) || !liveSpools.length || !slotKey) return null;
+      const byTray = liveSpools.find((s) => s && !s.archived && String(s.tray_key || "").toLowerCase() === slotKey);
+      if (byTray) return byTray;
+      const locNeedle = slotKey.startsWith("tray_")
+        ? `tray ${slotKey.split("_")[1]}`
+        : (slotKey === "external_2" ? "external 2" : (slotKey === "external_1" ? "external 1" : ""));
+      if (!locNeedle) return null;
+      return liveSpools.find((s) => s && !s.archived && String(s.location || "").toLowerCase().includes(locNeedle)) || null;
+    };
+
+    const renderLiveSpecs = (liveNow) => {
+      if (modalDisposed || !liveNow) return;
+      const isScrub = Boolean(scrubbedLayerInfo && !scrubbedLayerInfo.isLiveLayer);
+      const stageEl = sr.getElementById("live-stage-txt");
+      const layerEl = sr.getElementById("live-layer-txt");
+      const fillEl = sr.getElementById("live-prog-fill");
+      const livePct = Math.min(100, Math.max(0, Math.round(Number(liveNow.progress) || 0)));
+      const pct = isScrub ? Math.min(100, Math.max(0, Number(scrubbedLayerInfo.pct) || 0)) : livePct;
+      const accent = isScrub ? "var(--bh-info-fg,#60A5FA)" : (liveNow.isPaused ? "var(--bh-warn-fg,#FBBF24)" : "var(--bh-accent-fg,#36E875)");
+      const scrubTag = isScrub ? `at L${scrubbedLayerInfo.layer}` : "so far";
+
+      if (stageEl) {
+        if (isScrub) {
+          stageEl.innerHTML = `PREVIEW · Z ${Number(scrubbedLayerInfo.zMm || 0).toFixed(1)}mm <button type="button" id="btn-scrub-reset" style="appearance:none;background:none;border:none;color:var(--bh-accent-fg,#36E875);font:inherit;font-size:10px;font-weight:700;cursor:pointer;padding:0 0 0 6px;text-decoration:underline;text-transform:none;" data-tip="Jump back to current live layer (L${scrubbedLayerInfo.liveLayer})">Back to L${scrubbedLayerInfo.liveLayer}</button>`;
+          stageEl.style.color = accent;
+          stageEl.querySelector("#btn-scrub-reset")?.addEventListener("click", () => {
+            _active3dCleanup?.jumpToLive?.();
+          });
+        } else {
+          stageEl.textContent = liveNow.isPaused ? "Paused" : (liveNow.stage || liveNow.status || "Printing");
+          stageEl.style.color = accent;
+        }
+      }
+      if (layerEl) {
+        layerEl.textContent = isScrub
+          ? `L ${scrubbedLayerInfo.layer}/${scrubbedLayerInfo.totalLayers} · ${pct}%`
+          : `${liveNow.totLayer > 0 ? `L ${liveNow.curLayer}/${liveNow.totLayer} · ` : ""}${pct}%`;
+      }
+      if (fillEl) {
+        fillEl.style.width = `${pct}%`;
+        fillEl.style.background = accent;
+      }
+
+      const startEl = sr.getElementById("spec-started-val");
       const etaValEl = sr.getElementById("spec-eta-val");
+      const etaLblEl = sr.getElementById("spec-eta-lbl");
       const durValEl = sr.getElementById("spec-dur-val");
       const wValEl = sr.getElementById("spec-weight-val");
+      const frac = Math.min(1, Math.max(0, pct / 100));
+      const totalDurMs = (Number(liveNow.start_ms) > 0 && Number(liveNow.eta_ms) > Number(liveNow.start_ms))
+        ? (Number(liveNow.eta_ms) - Number(liveNow.start_ms))
+        : 0;
+      if (startEl && liveNow.start_ms) startEl.textContent = fmtClock(liveNow.start_ms, true);
+      if (etaLblEl) etaLblEl.textContent = isScrub ? `Est. at L${scrubbedLayerInfo.layer}` : "ETA";
+      if (etaValEl) {
+        if (isScrub && totalDurMs > 0 && liveNow.start_ms) {
+          etaValEl.textContent = fmtClock(Number(liveNow.start_ms) + totalDurMs * frac, true);
+          etaValEl.setAttribute("data-tip", `Estimated wall-clock time when reaching Layer ${scrubbedLayerInfo.layer} (${pct}%)`);
+        } else if (liveNow.eta_ms) {
+          etaValEl.textContent = fmtClock(liveNow.eta_ms, true);
+          etaValEl.removeAttribute("data-tip");
+        }
+      }
+      if (durValEl) {
+        if (isScrub && totalDurMs > 0) {
+          durValEl.innerHTML = `~${escHtml(fmtDurMs(totalDurMs * frac))} <span style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--bh-text-muted);">${scrubTag}</span>`;
+        } else if (liveNow.duration) {
+          durValEl.textContent = liveNow.duration;
+        }
+      }
+
+      const totalW = Number(liveNow.weight_g) || 0;
+      const estUsedSoFar = totalW * frac;
+      if (wValEl) {
+        if (liveNow.isSysCalib || totalW <= 0) {
+          wValEl.textContent = `${totalW} g`;
+        } else {
+          wValEl.innerHTML = `~${estUsedSoFar.toFixed(1)} g <span style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--bh-text-muted);">${scrubTag}</span><div style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--bh-text-muted);margin-top:2px;">Est. total: ${totalW.toFixed(1)} g</div>`;
+          wValEl.setAttribute("data-tip", `Estimated ${estUsedSoFar.toFixed(1)}g ${scrubTag} (${pct}% of ${totalW.toFixed(1)}g slicer total)`);
+        }
+      }
+
+      // Build plate: prefer installed hardware item + subtle slicer subtext & mismatch alert
+      const bedEl = sr.getElementById("spec-bed-val");
+      if (bedEl) {
+        const slicerBed = formatBedType(liveNow.bed_raw) || (liveNow.bed && liveNow.bed !== "—" ? liveNow.bed : "");
+        const instPlate = liveHw?.installed?.["x2d:plate"] || null;
+        if (instPlate?.name) {
+          const mm = checkHardwareMismatch(curHass, liveHw.installed, prefix);
+          const sub = slicerBed
+            ? `<div style="font-size:var(--bh-fs-xs);font-weight:500;color:${mm.plateMismatch ? "var(--bh-warn-fg,#FBBF24)" : "var(--bh-text-muted)"};margin-top:2px;">Slicer: ${escHtml(slicerBed)}${mm.plateMismatch ? " · mismatch" : ""}</div>`
+            : "";
+          bedEl.innerHTML = `${escHtml(instPlate.name)}${sub}`;
+        } else {
+          bedEl.textContent = slicerBed || "—";
+        }
+      }
+
+      // Resolve active trays -> Spoolman spools, live Est. Cost, Filament(s), Calibration
+      const rawTrays = Array.isArray(liveNow.liveTrays) ? liveNow.liveTrays : [];
+      const traySum = rawTrays.reduce((a, t) => a + (Number(t.grams) || 0), 0);
+      const matched = rawTrays.map((t) => {
+        const sp = matchActiveSpool(t.slot_key);
+        let g = Number(t.grams) || 0;
+        if (g <= 0 && rawTrays.length === 1 && totalW > 0) g = totalW;
+        else if (g <= 0 && traySum <= 0 && rawTrays.length > 0 && totalW > 0) g = totalW / rawTrays.length;
+        return { tray: t, sp, grams: g };
+      });
+
+      let estFinalCost = 0;
+      let hasPrice = false;
+      for (const m of matched) {
+        const price = Number(m.sp?.price);
+        const initG = Number(m.sp?.initial_g) > 0 ? Number(m.sp.initial_g) : 1000;
+        if (Number.isFinite(price) && price > 0 && m.grams > 0) {
+          estFinalCost += (price / initG) * m.grams;
+          hasPrice = true;
+        }
+      }
+      const costEl = sr.getElementById("spec-cost-val");
+      if (costEl) {
+        if (hasPrice) {
+          const estSoFarCost = estFinalCost * frac;
+          costEl.innerHTML = `~$${estSoFarCost.toFixed(2)} <span style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--bh-text-muted);">${scrubTag}</span><div style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--bh-text-muted);margin-top:2px;">Est. final: $${estFinalCost.toFixed(2)}</div>`;
+          costEl.setAttribute("data-tip", `Estimated $${estSoFarCost.toFixed(2)} ${scrubTag} (${pct}% of $${estFinalCost.toFixed(2)} projected final cost from Spoolman $/g)`);
+        } else {
+          costEl.textContent = (totalW === 0 && liveNow.isSysCalib) ? "$0.00" : "—";
+        }
+      }
+
+      const filEl = sr.getElementById("spec-filaments-val");
+      if (filEl) {
+        if (matched.length) {
+          const multi = matched.length > 1;
+          filEl.innerHTML = matched.map((m) => {
+            const sp = m.sp;
+            const sw = escHtml(sp?.color || m.tray.color || pc.cols[0] || "#3B82F6");
+            const name = sp?.label || sp?.name || m.tray.name || "Filament";
+            const tag = sp ? filamentIdTagHtml({ spool_id: sp.id, filament_id: sp.filament_id }, true) : "";
+            const slotBit = formatSlotShort(m.tray.slot_key);
+            const gBit = multi && m.grams > 0 ? `${m.grams.toFixed(1)}g est. total` : "";
+            const metaBits = [slotBit, gBit].filter(Boolean).join(" · ");
+            return `<div style="display:flex;align-items:center;gap:7px;line-height:1.3;">
+              <span style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:${sw};border:1px solid rgba(128,128,128,0.5);"></span>
+              <span>${escHtml(name)}${tag}${metaBits ? ` <span style="font-size:var(--bh-fs-xs);font-weight:500;color:var(--bh-text-muted);">(${escHtml(metaBits)})</span>` : ""}</span>
+            </div>`;
+          }).join("");
+        } else {
+          const fallbackName = liveNow.filament || "—";
+          filEl.innerHTML = fallbackName === "—" ? "<span>—</span>" : `<div style="display:flex;align-items:center;gap:7px;line-height:1.3;"><span style="width:10px;height:10px;border-radius:2px;flex-shrink:0;background:${escHtml(liveNow.color || "#3B82F6")};border:1px solid rgba(128,128,128,0.5);"></span><span>${escHtml(fallbackName)}</span></div>`;
+        }
+      }
+
+      const nozEl = sr.getElementById("spec-noz-val");
+      if (nozEl) {
+        const lHw = liveHw?.installed?.["x2d:left"]?.name || "";
+        const rHw = liveHw?.installed?.["x2d:right"]?.name || "";
+        const lLbl = lHw || liveNow.left_nozzle || "";
+        const rLbl = rHw || liveNow.right_nozzle || "";
+        const act = String(liveNow.activeNozzle || "").toUpperCase();
+        const lG = Number(liveNow.left_g) || 0;
+        const rG = Number(liveNow.right_g) || 0;
+        const rows = [];
+        if (lLbl) {
+          rows.push(`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>L: ${escHtml(lLbl)}${lG > 0 ? ` (${lG.toFixed(1)}g est. total)` : ""}</span>${act !== "RIGHT" ? `<span style="font-size:10px;font-weight:700;padding:0 5px;border-radius:2px;background:rgba(0,174,66,0.16);color:var(--bh-accent-fg,#36E875);border:1px solid rgba(0,174,66,0.38);">ACTIVE</span>` : ""}</div>`);
+        }
+        if (rLbl) {
+          rows.push(`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>R: ${escHtml(rLbl)}${rG > 0 ? ` (${rG.toFixed(1)}g est. total)` : ""}</span>${act === "RIGHT" ? `<span style="font-size:10px;font-weight:700;padding:0 5px;border-radius:2px;background:rgba(56,189,248,0.16);color:var(--bh-info-fg,#93C5FD);border:1px solid rgba(56,189,248,0.38);">ACTIVE</span>` : ""}</div>`);
+        }
+        nozEl.innerHTML = rows.join("") || "—";
+      }
+
+      const calEl = sr.getElementById("spec-calibration");
+      if (calEl) {
+        const calItems = matched.filter((m) => {
+          const sp = m.sp;
+          if (!sp) return false;
+          const isR = m.tray.extruder === "right";
+          const kVal = isR ? sp.k_value_right : sp.k_value_left;
+          const fVal = isR ? sp.flow_rate_right : sp.flow_rate_left;
+          return kVal != null && kVal !== "" || fVal != null && fVal !== "" || Boolean(sp.pa_calibrated_at);
+        });
+        if (calItems.length) {
+          const rowsHtml = calItems.map((m) => {
+            const sp = m.sp;
+            const isR = m.tray.extruder === "right";
+            const kVal = isR ? sp.k_value_right : sp.k_value_left;
+            const fVal = isR ? sp.flow_rate_right : sp.flow_rate_left;
+            const nozSz = isR ? sp.pa_nozzle_right : sp.pa_nozzle_left;
+            const bits = [];
+            if (kVal != null && kVal !== "") bits.push(`<span>K <strong>${escHtml(kVal)}</strong></span>`);
+            if (fVal != null && fVal !== "") bits.push(`<span>Flow <strong>${escHtml(fVal)}</strong></span>`);
+            if (nozSz) bits.push(`<span>${escHtml(nozSz)}mm</span>`);
+            if (!bits.length && sp.pa_calibrated_at) bits.push(`<span style="opacity:0.8;">Calibrated ${escHtml(_fmtCalTs(sp.pa_calibrated_at))}</span>`);
+            return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:3px 0;">
+              <span style="width:9px;height:9px;border-radius:2px;flex-shrink:0;background:${escHtml(sp.color || m.tray.color || "#3B82F6")};border:1px solid rgba(128,128,128,0.5);"></span>
+              <span style="font-size:12px;font-weight:600;">${escHtml(sp.label || sp.name)}</span>
+              <span style="font-size:11px;display:inline-flex;gap:8px;color:var(--bh-text-muted);">${bits.join("")}</span>
+            </div>`;
+          }).join("");
+          calEl.innerHTML = `<div class="spec-lbl">Calibration Values</div><div class="spec-val" style="margin-top:4px;font-weight:500;">${rowsHtml}</div>`;
+        } else {
+          calEl.innerHTML = `<div class="spec-lbl">Calibration Values</div><div class="spec-val">—</div>`;
+        }
+      }
+    };
+
+    const loadLiveEnrichment = (force = false) => {
+      Promise.allSettled([
+        loadSpoolmanInventory(curHass),
+        loadHardwareInventory(curHass, force),
+      ]).then(([spRes, hwRes]) => {
+        if (modalDisposed) return;
+        if (spRes.status === "fulfilled" && Array.isArray(spRes.value?.spools)) {
+          liveSpools = spRes.value.spools;
+        }
+        if (hwRes.status === "fulfilled" && hwRes.value && !hwRes.value.unsupported) {
+          liveHw = hwRes.value;
+        }
+        const curLive = extractLivePrint(curHass, prefix) || p;
+        renderLiveSpecs(curLive);
+      });
+    };
+
+    const onHwEvt = () => loadLiveEnrichment(true);
+    window.addEventListener("bambu-hardware-updated", onHwEvt);
+    const prevDispose = _activeModalDispose;
+    _activeModalDispose = () => {
+      window.removeEventListener("bambu-hardware-updated", onHwEvt);
+      if (typeof prevDispose === "function") prevDispose();
+    };
+
+    refreshLiveSpecsFn = () => {
+      if (modalDisposed) return;
+      renderLiveSpecs(extractLivePrint(curHass, prefix) || p);
+    };
+    renderLiveSpecs(p);
+    loadLiveEnrichment(false);
+
+    sr.getElementById("btn-live-to-cam")?.addEventListener("click", () => {
+      const h = curHass;
+      import("./camera-modal.js").then((m) => {
+        // Mount Camera modal before closing Print modal so backdrop never flashes.
+        m.openCameraModal(h, prefix, { pushHistory: false });
+        closePrintModal();
+      }).catch(() => {});
+    });
+
+    host._bhUpdateLive = (nextHass) => {
+      if (modalDisposed || !nextHass) return;
+      curHass = nextHass;
+      const liveNow = extractLivePrint(nextHass, prefix);
+      const titleEl = sr.getElementById("hdr-print-title");
+      const etaLblEl = sr.getElementById("spec-eta-lbl");
       if (!liveNow) {
         const rawSt = String(nextHass?.states?.[`sensor.${prefix}_print_status`]?.state || "finish").toLowerCase();
         const finLabel = rawSt === "failed" ? "Failed" : (rawSt === "cancelled" ? "Cancelled" : "Finished");
-        if (badgeEl) {
-          badgeEl.textContent = finLabel;
-          badgeEl.className = `badge ${rawSt === "failed" ? "failed" : rawSt === "cancelled" ? "cancelled" : ""}`;
-        }
         if (titleEl) titleEl.textContent = `${finLabel}: ${p.name}`;
         if (etaLblEl) etaLblEl.textContent = "Finished";
+        const stageEl = sr.getElementById("live-stage-txt");
+        if (stageEl) stageEl.textContent = finLabel;
         return;
       }
       Object.assign(p, liveNow);
-      if (badgeEl) {
-        badgeEl.textContent = liveNow.status || "Printing";
-        badgeEl.className = `badge ${liveNow.isPaused ? "cancelled" : ""}`;
+      if (titleEl) titleEl.textContent = liveNow.name || p.name;
+      if (typeof _active3dCleanup?.setLiveLayer === "function") {
+        _active3dCleanup.setLiveLayer(Number(liveNow.curLayer) || 0);
       }
-      if (titleEl) titleEl.textContent = `● LIVE: ${liveNow.name || p.name}`;
-      if (etaValEl && liveNow.eta_ms) etaValEl.textContent = fmtClock(liveNow.eta_ms, true);
-      if (durValEl && liveNow.duration) durValEl.textContent = liveNow.duration;
-      if (wValEl && liveNow.weight_g != null) wValEl.textContent = `${liveNow.weight_g} g`;
+      renderLiveSpecs(liveNow);
     };
   }
   document.body.appendChild(host);

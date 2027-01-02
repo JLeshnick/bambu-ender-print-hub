@@ -5,16 +5,19 @@ import { chromium } from "playwright";
 
 const BASE = process.env.HA_BASE;
 const OUT = process.env.SHOTS;
+const HERE = path.dirname(new URL(import.meta.url).pathname);
 const { spans, featured } = JSON.parse(fs.readFileSync("/tmp/demo_spans.json", "utf8"));
 const tokens = JSON.parse(fs.readFileSync("/tmp/ha_tokens.json", "utf8"));
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
+const camSamplePath = path.join(HERE, "sample-chamber-cam.jpg");
+const camSample = fs.existsSync(camSamplePath) ? fs.readFileSync(camSamplePath) : null;
 
 // Believable temperature history: heat up for each sample print, cool down after it.
 const hash = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
 function reading(eid, ts) {
   const ender = eid.includes("ender_s1_plus");
   const list = spans.filter((s) => s.printer === (ender ? "ender_s1_plus" : "x2d"));
-  const liveStart = Date.now() - (ender ? 2.4 : 2.4) * 3600e3;
+  const liveStart = Date.now() - 2.4 * 3600e3;
   const all = [...list, { start: liveStart, end: Date.now() + 1e9 }];
   const cur = all.find((s) => ts >= s.start && ts <= s.end);
   const prev = all.filter((s) => s.end < ts).pop();
@@ -30,8 +33,8 @@ function reading(eid, ts) {
   if (/right_nozzle/.test(eid)) return /target/.test(eid) ? 0 : (cur ? 100 : 77) + noise * 3;
   if (/bed_te|bed_target/.test(eid)) return heat(140, 75, 3, 34, 1.2);
   if (/chamber/.test(eid)) return /target/.test(eid) ? 0 : heat(97, 74, 40, 55, 1);
-  if (/humidity/.test(eid)) return 18 + 3 * Math.sin(ts / 2.1e7) + noise;
-  if (/ams_1_temperature/.test(eid)) return 78 + 2.5 * Math.sin(ts / 1.6e7) + noise * 0.6;
+  if (/humidity/.test(eid)) return 14 + 2.5 * Math.sin(ts / 2.1e7) + noise;
+  if (/ams_1_temperature/.test(eid)) return 79 + 2.5 * Math.sin(ts / 1.6e7) + noise * 0.6;
   if (/mcu_load/.test(eid)) return cur ? 5 + noise * 2 : 1;
   if (/memory_used/.test(eid)) return 39 + 2 * Math.sin(ts / 3e7);
   if (/heatbreak|hotend_fan/.test(eid)) return cur ? 100 : 0;
@@ -39,7 +42,7 @@ function reading(eid, ts) {
   return 0;
 }
 
-// Frames of the print growing in the chamber, for an animated picture.
+// Frames of the print growing in the realistic X2D chamber, for an animated picture.
 async function recordGrowth(page) {
   await page.evaluate(() => {
     const find = (root, sel) => {
@@ -57,7 +60,7 @@ async function recordGrowth(page) {
     Object.defineProperty(ams, "hass", { set() {}, get: () => base, configurable: true }); // ignore live updates
     window.__frame = (t) => {
       const p = ams._prefix;
-      const layer = Math.max(1, Math.round(260 * t));
+      const layer = Math.max(1, Math.round(270 * t));
       const states = { ...base.states };
       const put = (k, v) => { states[`sensor.${p}_${k}`] = { ...states[`sensor.${p}_${k}`], state: String(v) }; };
       put("print_progress", Math.round(100 * t));
@@ -70,11 +73,11 @@ async function recordGrowth(page) {
     };
   });
   const svg = page.locator("svg.x2d-hero-svg").first();
-  const n = 60;
+  const n = 48;
   for (let i = 0; i < n; i += 1) {
     const kind = await page.evaluate((t) => window.__frame(t), (i + 1) / n);
     if (kind !== "3d") throw new Error("live model missing");
-    await page.waitForTimeout(60);
+    await page.waitForTimeout(70);
     await svg.screenshot({ path: path.join(OUT, `grow-${String(i).padStart(2, "0")}.png`) });
   }
 }
@@ -94,8 +97,14 @@ async function open({ dark, phone }) {
     localStorage.setItem("dockedSidebar", JSON.stringify("auto"));
     localStorage.setItem("selectedTheme", JSON.stringify({ theme: d ? "Bambu Studio Dark" : "Bambu Studio", dark: d }));
     localStorage.setItem("bh_chamber_3d_beta_v1", "1");
+    localStorage.setItem("bh_x2d_vector_art_v1", "0");
     localStorage.setItem("bambuHub.printerFilter", "all");
   }, { t: tokens, d: dark });
+  if (camSample) {
+    await ctx.route("**/api/camera_proxy/**", async (route) => {
+      await route.fulfill({ status: 200, contentType: "image/jpeg", body: camSample });
+    });
+  }
   await ctx.route("**/api/history/period/**", async (route) => {
     const u = new URL(route.request().url());
     const start = Date.parse(decodeURIComponent(u.pathname.split("/history/period/")[1]));
@@ -110,7 +119,7 @@ async function open({ dark, phone }) {
     await route.fulfill({ json: body });
   });
   const page = await ctx.newPage();
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(25000);
   const suffix = `${phone ? "phone" : "desktop"}-${dark ? "dark" : "light"}`;
   const wait = (ms) => page.waitForTimeout(ms);
   const go = async (view, ms = 6000) => { await page.goto(`${BASE}/3d-printing/${view}`); await wait(ms); };
@@ -140,7 +149,16 @@ for (const dark of [true, false]) {
   });
   if (dark) await d.step("growth", () => recordGrowth(d.page));
   if (dark) await d.go("overview", 14000);
-  await d.step("shelf", async () => { await d.page.locator("#btn-toggle-shelf").first().click(); await d.wait(4000); });
+  await d.step("camera", async () => {
+    await d.page.locator("#x2d-chamber-trigger").first().click();
+    await d.page.locator(".bh-cam-modal-overlay img.bh-cam-feed").first().waitFor({ state: "visible", timeout: 15000 });
+    await d.wait(2000);
+  });
+  await d.step("shelf", async () => {
+    await d.go("overview", 10000);
+    await d.page.locator("#btn-toggle-shelf").first().click();
+    await d.wait(4000);
+  });
   await d.step("ender", async () => {
     await d.go("overview", 9000);
     await d.page.locator('[data-printer-filter="ender_s1_plus"]').first().click();
@@ -149,13 +167,11 @@ for (const dark of [true, false]) {
   await d.step("queue", () => d.go("queue"));
   await d.step("log", () => d.go("history"));
   await d.step("detail-vase", () => d.openPrint("Spiral Vase", "model3d", 20000));
-  await d.step("detail-gears", () => d.openPrint("Planetary Gear Set", "model3d", 20000));
-  await d.step("detail-planter", () => d.openPrint("Twisted Planter", "", 16000));
+  await d.step("detail-louver", () => d.openPrint("Enclosure Vent Louver", "model3d", 20000));
   await d.step("detail-curves", () => d.openPrint("Twisted Planter", "telemetry", 5000));
   await d.step("analytics", () => d.go("analytics", 8000));
   await d.step("breakdown", async () => {
     await d.go("analytics", 6000);
-    await d.page.locator("bambu-breakdown-v4").first().scrollIntoViewIfNeeded();
     await d.page.locator("bambu-breakdown-v4").first().evaluate((el) => el.scrollIntoView({ block: "start" }));
     await d.wait(2500);
   });
@@ -164,8 +180,12 @@ for (const dark of [true, false]) {
     await d.wait(2500);
   });
   await d.step("telemetry", () => d.go("telemetry", 8000));
+  await d.step("hardware", async () => {
+    await d.go("spoolman", 5000);
+    await d.page.locator('.if-tab-btn', { hasText: "Hardware" }).first().click();
+    await d.wait(4000);
+  });
   await d.step("system", () => d.go("system"));
-  await d.step("spoolman", () => d.go("spoolman", 9000));
   await d.ctx.close();
 
   const m = await open({ dark, phone: true });
@@ -174,10 +194,17 @@ for (const dark of [true, false]) {
     await m.page.locator("#x2d-anim-3d").first().waitFor({ state: "attached", timeout: 90000 });
     await m.wait(1500);
   });
-  await m.step("ender", async () => { await m.page.locator('[data-printer-filter="ender_s1_plus"]').first().click(); await m.wait(3000); });
-  await m.step("log", () => m.go("history"));
-  await m.step("queue", () => m.go("queue"));
-  await m.step("detail-planter", () => m.openPrint("Twisted Planter", "model3d", 20000));
+  await m.step("camera", async () => {
+    await m.page.locator("#x2d-chamber-trigger").first().click();
+    await m.page.locator(".bh-cam-modal-overlay img.bh-cam-feed").first().waitFor({ state: "visible", timeout: 15000 });
+    await m.wait(1500);
+  });
+  await m.step("ender", async () => {
+    await m.go("overview", 9000);
+    await m.page.locator('[data-printer-filter="ender_s1_plus"]').first().click();
+    await m.wait(3000);
+  });
+  await m.step("detail-louver", () => m.openPrint("Enclosure Vent Louver", "model3d", 20000));
   await m.step("analytics", () => m.go("analytics", 8000));
   await m.ctx.close();
 }

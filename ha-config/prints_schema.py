@@ -24,6 +24,50 @@ def normalize_printer_id(val) -> str:
     return DEFAULT_PRINTER_ID
 
 
+def resolve_installed_hardware(conn: sqlite3.Connection, printer_id: str) -> dict[str, tuple[int, str]]:
+    """Return {slot_suffix: (id, name)} for currently installed hardware on printer_id."""
+    full = resolve_installed_hardware_full(conn, printer_id)
+    return {k: (v["id"], v["name"]) for k, v in full.items()}
+
+
+def resolve_installed_hardware_full(conn: sqlite3.Connection, printer_id: str) -> dict[str, dict]:
+    """Return {slot_suffix: {id, name, nozzle_size_mm, slicer_bed_type}} for installed hardware."""
+    npr = normalize_printer_id(printer_id)
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "hardware_items" not in tables:
+        return {}
+    prefix = f"{npr}:"
+    out: dict[str, dict] = {}
+    for row in conn.execute(
+        "SELECT id, name, installed_slot, nozzle_size_mm, slicer_bed_type FROM hardware_items WHERE printer_id = ? AND installed_slot != ''",
+        (npr,),
+    ).fetchall():
+        slot = str(row[2] or "")
+        if slot.startswith(prefix):
+            out[slot[len(prefix):]] = {
+                "id": int(row[0]),
+                "name": str(row[1] or ""),
+                "nozzle_size_mm": str(row[3] or ""),
+                "slicer_bed_type": str(row[4] or ""),
+            }
+    return out
+
+
+def match_hardware_id(conn: sqlite3.Connection, kind: str, printer_id: str, name: str) -> int | None:
+    """Resolve a hardware_items.id by exact (case-insensitive) name."""
+    nm = str(name or "").strip().lower()
+    if not nm:
+        return None
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "hardware_items" not in tables:
+        return None
+    row = conn.execute(
+        "SELECT id FROM hardware_items WHERE kind = ? AND printer_id = ? AND LOWER(TRIM(name)) = ? LIMIT 1",
+        (kind, normalize_printer_id(printer_id), nm),
+    ).fetchone()
+    return int(row[0]) if row else None
+
+
 def _col_names(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
 
@@ -321,6 +365,192 @@ def _mig_10(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_print_events_type ON print_events(event_type)")
 
 
+def _mig_11(conn: sqlite3.Connection) -> None:
+    """v11: Add hardware_items inventory (build plates + nozzles) and FK links on prints."""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS hardware_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL DEFAULT 'plate',
+            printer_id TEXT NOT NULL DEFAULT 'x2d',
+            name TEXT NOT NULL DEFAULT '',
+            brand TEXT NOT NULL DEFAULT '',
+            spec TEXT NOT NULL DEFAULT '',
+            nozzle_size_mm TEXT NOT NULL DEFAULT '',
+            slicer_bed_type TEXT NOT NULL DEFAULT '',
+            visual_style TEXT NOT NULL DEFAULT '',
+            accent_color TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active',
+            installed_slot TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_hardware_items_kind_printer ON hardware_items(kind, printer_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_hardware_items_slot ON hardware_items(installed_slot)")
+
+    p_cols = _col_names(conn, "prints")
+    for col, ddl in (
+        ("plate_id", "INTEGER"),
+        ("left_nozzle_id", "INTEGER"),
+        ("right_nozzle_id", "INTEGER"),
+    ):
+        if col not in p_cols:
+            conn.execute(f"ALTER TABLE prints ADD COLUMN {col} {ddl}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_prints_plate_id ON prints(plate_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_prints_left_nozzle_id ON prints(left_nozzle_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_prints_right_nozzle_id ON prints(right_nozzle_id)")
+
+    existing_cnt = int(conn.execute("SELECT COUNT(*) FROM hardware_items").fetchone()[0])
+    if existing_cnt == 0:
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        seeds = [
+            # X2D Build Plates
+            (
+                "plate", "x2d", "Bambu Textured PEI Plate", "Bambu Lab",
+                "257×257mm · Double-Sided Gold PEI", "", "Textured PEI Plate",
+                "bambu_textured_pei", "#D49B38", "active", "x2d:plate",
+                "Stock X2D double-sided textured PEI plate.", now_iso, now_iso,
+            ),
+            (
+                "plate", "x2d", "BIQU CryoGrip Pro Glacier", "BIQU",
+                "257×257mm · Double-Sided Glacier Cool", "", "Cool Plate / Smooth PEI",
+                "biqu_glacier", "#4A90B8", "active", "",
+                "Low-temp adhesion plate for PLA/PETG/ABS; slice as Cool Plate or Smooth PEI.", now_iso, now_iso,
+            ),
+            # X2D Nozzles (matching configuration.yaml options)
+            (
+                "nozzle", "x2d", "Bambu 0.4mm Hardened (Stock #1)", "Bambu Lab",
+                "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B",
+                "active", "x2d:left", "", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "x2d", "Bambu 0.4mm Hardened (Stock #2)", "Bambu Lab",
+                "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B",
+                "active", "x2d:right", "", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "x2d", "Bambu 0.4mm Hardened (Spare #3)", "Bambu Lab",
+                "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B",
+                "spare", "", "", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "x2d", "Bambu 0.2mm Stainless (FAH059)", "Bambu Lab",
+                "0.2mm Stainless Steel", "0.2", "", "nozzle_stainless", "#94A3B8",
+                "spare", "", "", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "x2d", "Sahvaim 0.2mm Hardened", "Sahvaim",
+                "0.2mm Hardened Steel", "0.2", "", "nozzle_hardened", "#475569",
+                "spare", "", "", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "x2d", "Sahvaim 0.4mm Hardened", "Sahvaim",
+                "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#475569",
+                "spare", "", "", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "x2d", "Sahvaim 0.6mm Hardened", "Sahvaim",
+                "0.6mm Hardened Steel", "0.6", "", "nozzle_hardened", "#475569",
+                "spare", "", "", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "x2d", "Sahvaim 0.8mm Hardened", "Sahvaim",
+                "0.8mm Hardened Steel", "0.8", "", "nozzle_hardened", "#475569",
+                "spare", "", "", now_iso, now_iso,
+            ),
+            # Ender 3 S1 Plus Hardware
+            (
+                "plate", "ender_s1_plus", "Ender S1+ PEI Sheet", "Creality",
+                "300×300mm · Textured PEI Spring Steel", "", "PEI",
+                "ender_pei", "#C6923A", "active", "ender_s1_plus:plate",
+                "Stock magnetic PEI spring steel build plate.", now_iso, now_iso,
+            ),
+            (
+                "nozzle", "ender_s1_plus", "Ender S1+ 0.4mm Brass", "Creality",
+                "0.4mm Brass Sprite/MK8", "0.4", "", "nozzle_brass", "#D97706",
+                "active", "ender_s1_plus:nozzle", "", now_iso, now_iso,
+            ),
+        ]
+        conn.executemany(
+            """
+            INSERT INTO hardware_items (
+                kind, printer_id, name, brand, spec, nozzle_size_mm, slicer_bed_type,
+                visual_style, accent_color, status, installed_slot, notes, created_at, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            seeds,
+        )
+
+    # Backfill plate_id / left_nozzle_id / right_nozzle_id on existing prints
+    items = conn.execute(
+        "SELECT id, kind, printer_id, name FROM hardware_items"
+    ).fetchall()
+    noz_by_name = {str(r[3]).strip().lower(): int(r[0]) for r in items if r[1] == "nozzle"}
+    plate_by_key = {(str(r[2]), str(r[3]).strip().lower()): int(r[0]) for r in items if r[1] == "plate"}
+    x2d_pei_id = plate_by_key.get(("x2d", "bambu textured pei plate"))
+    x2d_glacier_id = plate_by_key.get(("x2d", "biqu cryogrip pro glacier"))
+    ender_pei_id = plate_by_key.get(("ender_s1_plus", "ender s1+ pei sheet"))
+    ender_noz_id = noz_by_name.get("ender s1+ 0.4mm brass")
+
+    has_printer_col = "printer_id" in _col_names(conn, "prints")
+    sel_sql = (
+        "SELECT id, printer_id, bed_type, left_nozzle, right_nozzle, plate_id, left_nozzle_id, right_nozzle_id FROM prints"
+        if has_printer_col
+        else "SELECT id, 'x2d' AS printer_id, bed_type, left_nozzle, right_nozzle, plate_id, left_nozzle_id, right_nozzle_id FROM prints"
+    )
+    updates = []
+    for pid, pr_id, bed_raw, l_noz, r_noz, cur_pid, cur_lid, cur_rid in conn.execute(sel_sql).fetchall():
+        npr = normalize_printer_id(pr_id)
+        new_pid = cur_pid
+        new_lid = cur_lid
+        new_rid = cur_rid
+        if new_pid is None:
+            bl = str(bed_raw or "").strip().lower()
+            if bl:
+                exact = plate_by_key.get((npr, bl))
+                if exact is not None:
+                    new_pid = exact
+                elif npr == "ender_s1_plus" and ender_pei_id is not None and "pei" in bl:
+                    new_pid = ender_pei_id
+                elif npr == "x2d":
+                    if "glacier" in bl or "cryogrip" in bl:
+                        new_pid = x2d_glacier_id
+                    elif "textured" in bl or "pei" in bl:
+                        new_pid = x2d_pei_id
+        if new_lid is None:
+            ll = str(l_noz or "").strip().lower()
+            if ll:
+                new_lid = noz_by_name.get(ll)
+                if new_lid is None and npr == "ender_s1_plus" and "0.4" in ll and ender_noz_id is not None:
+                    new_lid = ender_noz_id
+        if new_rid is None:
+            rl = str(r_noz or "").strip().lower()
+            if rl:
+                new_rid = noz_by_name.get(rl)
+        if (new_pid, new_lid, new_rid) != (cur_pid, cur_lid, cur_rid):
+            updates.append((new_pid, new_lid, new_rid, int(pid)))
+    if updates:
+        conn.executemany(
+            "UPDATE prints SET plate_id = ?, left_nozzle_id = ?, right_nozzle_id = ? WHERE id = ?",
+            updates,
+        )
+
+
+def _mig_12(conn: sqlite3.Connection) -> None:
+    """v12: Add last_serviced_at and service_note columns to hardware_items for cleaning/maintenance tracking."""
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "hardware_items" not in tables:
+        return
+    h_cols = _col_names(conn, "hardware_items")
+    if "last_serviced_at" not in h_cols:
+        conn.execute("ALTER TABLE hardware_items ADD COLUMN last_serviced_at TEXT NOT NULL DEFAULT ''")
+    if "service_note" not in h_cols:
+        conn.execute("ALTER TABLE hardware_items ADD COLUMN service_note TEXT NOT NULL DEFAULT ''")
+
+
 MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (1, _mig_1),
     (2, _mig_2),
@@ -332,6 +562,8 @@ MIGRATIONS: list[tuple[int, Callable[[sqlite3.Connection], None]]] = [
     (8, _mig_8),
     (9, _mig_9),
     (10, _mig_10),
+    (11, _mig_11),
+    (12, _mig_12),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

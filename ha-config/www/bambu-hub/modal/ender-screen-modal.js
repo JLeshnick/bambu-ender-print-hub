@@ -8,7 +8,9 @@ import {
   openCustomSelectMenu,
   showToast,
 } from "../core/util.js";
-import { getFullSpools } from "../core/api.js";
+import { getFullSpools, installHardwareSlot, loadHardwareInventory } from "../core/api.js";
+import { buildPlateIconSvg, formatHardwareTooltip, isPrinterActiveForHardware, nozzleIconSvg } from "../core/hardware-icons.js";
+import { installDataTips } from "../core/tip.js";
 import {
   enderActionPermissions,
   extractLiveEnderPrint,
@@ -339,7 +341,7 @@ export function openEnderScreenModal(hass, opts = {}) {
             <div id="esm-banner" style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;flex-wrap:wrap;"></div>
             <div class="bh-sm-actions">
               <button type="button" class="bh-sm-btn danger" id="esm-estop">E-Stop</button>
-              <button type="button" class="bh-sm-btn" id="esm-fw-restart" title="Reconnect Klipper MCU after turning Ender PSU back on">FW Restart</button>
+              <button type="button" class="bh-sm-btn" id="esm-fw-restart" data-tip="Reconnect Klipper MCU after turning Ender PSU back on">FW Restart</button>
               <button type="button" class="bh-sm-btn" id="esm-home-all">Home All</button>
               <button type="button" class="bh-sm-btn" id="esm-pre-pla">PLA 200/60</button>
               <button type="button" class="bh-sm-btn" id="esm-pre-petg">PETG 240/80</button>
@@ -359,6 +361,16 @@ export function openEnderScreenModal(hass, opts = {}) {
             <div class="bh-sm-cell">
               <div class="bh-sm-lbl">Graphic Mode</div>
               <button type="button" class="bh-sm-pick" id="esm-sel-mode"><span class="bh-sm-pick-lbl" id="esm-sel-mode-lbl">Auto</span>${mdiIcon("mdi:chevron-down", 13)}</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--sm-border);">
+            <div class="bh-sm-cell" style="border-bottom:none;">
+              <div class="bh-sm-lbl">Build Plate</div>
+              <button type="button" class="bh-sm-pick" id="esm-sel-plate"><span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;"><span id="esm-sel-plate-ic"></span><span class="bh-sm-pick-lbl" id="esm-sel-plate-lbl">Ender S1+ PEI Sheet</span></span>${mdiIcon("mdi:chevron-down", 13)}</button>
+            </div>
+            <div class="bh-sm-cell" style="border-bottom:none;border-right:none;">
+              <div class="bh-sm-lbl">Installed Nozzle</div>
+              <button type="button" class="bh-sm-pick" id="esm-sel-nozzle"><span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1;"><span id="esm-sel-nozzle-ic"></span><span class="bh-sm-pick-lbl" id="esm-sel-nozzle-lbl">Ender S1+ 0.4mm Brass</span></span>${mdiIcon("mdi:chevron-down", 13)}</button>
             </div>
           </div>
           <div class="bh-sm-meta">
@@ -536,6 +548,22 @@ export function openEnderScreenModal(hass, opts = {}) {
     const mLbl = overlay.querySelector("#esm-sel-mode-lbl");
     if (mLbl) mLbl.textContent = modeLabels[getViewMode()] || "Auto (Live)";
 
+    const hwInst = overlay._hwData?.installed || {};
+    const curPlate = hwInst["ender_s1_plus:plate"] || null;
+    const curNoz = hwInst["ender_s1_plus:nozzle"] || null;
+    const pLbl = overlay.querySelector("#esm-sel-plate-lbl");
+    if (pLbl) pLbl.textContent = curPlate ? curPlate.name : "Ender S1+ PEI Sheet";
+    const pIc = overlay.querySelector("#esm-sel-plate-ic");
+    if (pIc) pIc.innerHTML = buildPlateIconSvg(curPlate?.visual_style || "ender_pei", { size: 16, name: curPlate?.name || "PEI", printerId: "ender_s1_plus", accentColor: curPlate?.accent_color || "" });
+    const pBtn = overlay.querySelector("#esm-sel-plate");
+    if (pBtn && curPlate) pBtn.dataset.tip = formatHardwareTooltip(curPlate);
+    const nLbl = overlay.querySelector("#esm-sel-nozzle-lbl");
+    if (nLbl) nLbl.textContent = curNoz ? curNoz.name : "Ender S1+ 0.4mm Brass";
+    const nIc = overlay.querySelector("#esm-sel-nozzle-ic");
+    if (nIc) nIc.innerHTML = nozzleIconSvg(curNoz?.visual_style || "nozzle_brass", { size: 14, name: curNoz?.name || "0.4mm", printerId: "ender_s1_plus" });
+    const nBtn = overlay.querySelector("#esm-sel-nozzle");
+    if (nBtn && curNoz) nBtn.dataset.tip = formatHardwareTooltip(curNoz);
+
     const klEl = overlay.querySelector("#esm-klipper");
     if (klEl) klEl.textContent = klipper.toUpperCase();
     const mcuEl = overlay.querySelector("#esm-mcu");
@@ -562,8 +590,20 @@ export function openEnderScreenModal(hass, opts = {}) {
     overlay.querySelectorAll("[data-esm-btn]").forEach((b) => { b.disabled = !perms.canHome; });
   };
 
+  const refreshHw = async (force = false) => {
+    try {
+      const data = await loadHardwareInventory(curHass, force);
+      if (data && !data.unsupported) {
+        overlay._hwData = data;
+        applyUpdate(curHass);
+      }
+    } catch (_) {}
+  };
+
   overlay._bhUpdate = applyUpdate;
   applyUpdate(hass);
+  refreshHw(false);
+  installDataTips({ shadowRoot: overlay });
 
   const pressBtn = async (suffix) => {
     const isHome = suffix.startsWith("home_");
@@ -679,6 +719,66 @@ export function openEnderScreenModal(hass, opts = {}) {
       setViewMode(val || "auto");
       const mLbl = overlay.querySelector("#esm-sel-mode-lbl");
       if (mLbl) mLbl.textContent = modeLabels[val || "auto"] || "Auto (Live)";
+    }, { light: isLightTheme(curHass) });
+  });
+
+  overlay.querySelector("#esm-sel-plate")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const act = isPrinterActiveForHardware(curHass, "ender_s1_plus");
+    if (act.active) {
+      showToast(`Cannot swap Ender S1+ build plate while a print is ${act.status || "active"}`, { type: "error" });
+      return;
+    }
+    const hwItems = (overlay._hwData?.items || []).filter((it) => it.kind === "plate" && it.printer_id === "ender_s1_plus" && it.status !== "retired");
+    if (!hwItems.length) {
+      showToast("Hardware inventory not available yet", { type: "info" });
+      return;
+    }
+    const cur = overlay._hwData?.installed?.["ender_s1_plus:plate"];
+    const opts = hwItems.map((it) => ({
+      value: String(it.id),
+      label: it.name,
+      sublabel: [it.brand, it.spec].filter(Boolean).join(" · "),
+      iconHtml: buildPlateIconSvg(it.visual_style, { size: 18, name: it.name, printerId: "ender_s1_plus", accentColor: it.accent_color }),
+    }));
+    openCustomSelectMenu(ev.currentTarget, opts, cur ? String(cur.id) : "", async (val) => {
+      try {
+        await installHardwareSlot(curHass, "ender_s1_plus:plate", Number(val));
+        await refreshHw(true);
+        showToast("Updated Ender S1+ build plate", { type: "success" });
+      } catch (err) {
+        showToast(`Plate update failed: ${err?.message || err}`, { type: "error" });
+      }
+    }, { light: isLightTheme(curHass) });
+  });
+
+  overlay.querySelector("#esm-sel-nozzle")?.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const act = isPrinterActiveForHardware(curHass, "ender_s1_plus");
+    if (act.active) {
+      showToast(`Cannot swap Ender S1+ nozzle while a print is ${act.status || "active"}`, { type: "error" });
+      return;
+    }
+    const hwItems = (overlay._hwData?.items || []).filter((it) => it.kind === "nozzle" && it.printer_id === "ender_s1_plus" && it.status !== "retired");
+    if (!hwItems.length) {
+      showToast("Hardware inventory not available yet", { type: "info" });
+      return;
+    }
+    const cur = overlay._hwData?.installed?.["ender_s1_plus:nozzle"];
+    const opts = hwItems.map((it) => ({
+      value: String(it.id),
+      label: it.name,
+      sublabel: [it.brand, it.spec].filter(Boolean).join(" · "),
+      iconHtml: nozzleIconSvg(it.visual_style, { size: 15, name: it.name, printerId: "ender_s1_plus" }),
+    }));
+    openCustomSelectMenu(ev.currentTarget, opts, cur ? String(cur.id) : "", async (val) => {
+      try {
+        await installHardwareSlot(curHass, "ender_s1_plus:nozzle", Number(val));
+        await refreshHw(true);
+        showToast("Updated Ender S1+ nozzle", { type: "success" });
+      } catch (err) {
+        showToast(`Nozzle update failed: ${err?.message || err}`, { type: "error" });
+      }
     }, { light: isLightTheme(curHass) });
   });
 

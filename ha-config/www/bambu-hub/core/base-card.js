@@ -25,6 +25,7 @@ export class BambuBaseCard extends HTMLElement {
 
   syncTheme(hass = this._hass) {
     const h = hass || this._hass || document.querySelector("home-assistant")?.hass;
+    if (h?.auth) setApiHass(h);
     syncThemeClass(this.shadowRoot?.querySelector("ha-card") || this, h);
   }
 

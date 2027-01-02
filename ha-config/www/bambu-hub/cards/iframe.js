@@ -33,6 +33,9 @@ const CARD_CSS = `
           flex: 1; width: 100%; min-height: 460px; border: 1px solid var(--bh-border);
           border-radius: 4px; background: var(--bh-surface-0);
         }
+        .if-card-slot {
+          flex: 1; width: 100%; min-height: 0; overflow-y: auto;
+        }
         @media (max-width: 680px) {
           :host { height: calc(100dvh - 56px); min-height: 440px; }
           .if-wrap { padding: 6px; gap: 6px; }
@@ -78,15 +81,43 @@ export class BambuIframeCard extends BambuBaseCard {
   _applyActiveTab() {
     const tabs = this._getTabs();
     const tab = tabs[this._activeTabIdx] || tabs[0];
-    const svcUrl = getServiceUrl(Number(tab.lan_port || 7912), Number(tab.ts_port || 8444));
+    const isCardTab = Boolean(tab.card);
+    const svcUrl = isCardTab ? "" : getServiceUrl(Number(tab.lan_port || 7912), Number(tab.ts_port || 8444));
     const titleEl = this.shadowRoot?.getElementById("if-title");
     const urlEl = this.shadowRoot?.getElementById("if-url");
+    const badgeEl = this.shadowRoot?.getElementById("if-net-badge");
     const openEl = this.shadowRoot?.getElementById("if-open");
     const frameEl = this.shadowRoot?.getElementById("if-frame");
+    const cardSlotEl = this.shadowRoot?.getElementById("if-card-slot");
     if (titleEl) titleEl.textContent = tab.title || tab.label || "Service";
-    if (urlEl) urlEl.textContent = svcUrl;
-    if (openEl) openEl.href = svcUrl;
-    if (frameEl && frameEl.src !== svcUrl) frameEl.src = svcUrl;
+    if (urlEl) {
+      urlEl.textContent = svcUrl;
+      urlEl.style.display = isCardTab ? "none" : "";
+    }
+    if (badgeEl) badgeEl.style.display = isCardTab ? "none" : "";
+    if (openEl) {
+      openEl.href = svcUrl || "#";
+      openEl.style.display = isCardTab ? "none" : "";
+    }
+    if (frameEl) {
+      frameEl.style.display = isCardTab ? "none" : "";
+      if (!isCardTab && frameEl.src !== svcUrl) frameEl.src = svcUrl;
+    }
+    if (cardSlotEl) {
+      cardSlotEl.style.display = isCardTab ? "block" : "none";
+      if (isCardTab) {
+        const suffix = window._bambuHubBoot?.suffix || "";
+        const tag = `${tab.card}${suffix}`;
+        let child = cardSlotEl.firstElementChild;
+        if (!child || child.tagName.toLowerCase() !== tag.toLowerCase()) {
+          cardSlotEl.innerHTML = "";
+          child = document.createElement(tag);
+          if (typeof child.setConfig === "function") child.setConfig(tab.card_config || {});
+          cardSlotEl.appendChild(child);
+        }
+        if (this._hass) child.hass = this._hass;
+      }
+    }
     this.shadowRoot?.querySelectorAll(".if-tab-btn").forEach((b, idx) => {
       b.classList.toggle("active", idx === this._activeTabIdx);
       b.setAttribute("aria-pressed", idx === this._activeTabIdx ? "true" : "false");
@@ -115,12 +146,13 @@ export class BambuIframeCard extends BambuBaseCard {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               ${tabSwitchHtml}
               <b id="if-title" style="font-size:var(--bh-fs-md);color:var(--bh-text);">${escHtml(cur.title || cur.label || "Service")}</b>
-              <span class="badge ${IS_TS_HTTPS ? "info" : "live"}">${IS_TS_HTTPS ? "TAILSCALE HTTPS" : "HOME LAN"}</span>
+              <span id="if-net-badge" class="badge ${IS_TS_HTTPS ? "info" : "live"}">${IS_TS_HTTPS ? "TAILSCALE HTTPS" : "HOME LAN"}</span>
               <code id="if-url" class="if-url-code" style="font-size:var(--bh-fs-sm);color:var(--bh-text-muted);">${escHtml(svcUrl)}</code>
             </div>
             <a id="if-open" class="pill-btn" href="${escHtml(svcUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">Open in New Tab ↗</a>
           </div>
           <iframe id="if-frame" class="if-frame" src="${escHtml(svcUrl)}" allow="clipboard-read; clipboard-write"></iframe>
+          <div id="if-card-slot" class="if-card-slot" style="display:none;"></div>
         </div>
       `;
       this.shadowRoot.querySelectorAll(".if-tab-btn").forEach((btn) => {
@@ -144,5 +176,9 @@ export class BambuIframeCard extends BambuBaseCard {
     }
     this.syncTheme(hass);
     syncThemeClass(this.shadowRoot.querySelector(".if-wrap"), hass);
+    const activeCard = this.shadowRoot.getElementById("if-card-slot")?.firstElementChild;
+    if (activeCard && this.shadowRoot.getElementById("if-card-slot")?.style.display !== "none") {
+      activeCard.hass = hass;
+    }
   }
 }

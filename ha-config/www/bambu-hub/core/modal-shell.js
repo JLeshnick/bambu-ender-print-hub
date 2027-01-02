@@ -33,6 +33,7 @@ const _SKIP_INERT_IDS = new Set([
   "bambu-hub-tip",
   "bambu-pl-hover-tip",
 ]);
+const _inertRefCount = new Map();
 
 export function mountModalShell({
   key,
@@ -64,13 +65,17 @@ export function mountModalShell({
   }
 
   // Mark sibling body children inert so background buttons cannot receive Tab/clicks (FEL-27).
+  // Ref-counted so modal-to-modal handoffs (Live Camera <-> Live 3D) never flash background inert state.
   const inerted = [];
   if (trapFocus && document.body && hostEl) {
     for (const child of Array.from(document.body.children)) {
       if (child === hostEl) continue;
       if (_SKIP_INERT_IDS.has(child.id)) continue;
       if (child.getAttribute?.("role") === "listbox") continue;
-      if (child.inert) continue;
+      if (child.id === "bambu-print-modal-host" || child.classList?.contains("bh-cam-modal-overlay")) continue;
+      const cur = _inertRefCount.get(child) || 0;
+      if (cur === 0 && child.inert) continue;
+      _inertRefCount.set(child, cur + 1);
       child.inert = true;
       inerted.push(child);
     }
@@ -154,7 +159,13 @@ export function mountModalShell({
       backdropEl.removeEventListener("click", onBdClick);
     }
     for (const child of inerted) {
-      try { child.inert = false; } catch (_) {}
+      const next = (_inertRefCount.get(child) || 1) - 1;
+      if (next <= 0) {
+        _inertRefCount.delete(child);
+        try { child.inert = false; } catch (_) {}
+      } else {
+        _inertRefCount.set(child, next);
+      }
     }
     inerted.length = 0;
     if (pushedEntry) {

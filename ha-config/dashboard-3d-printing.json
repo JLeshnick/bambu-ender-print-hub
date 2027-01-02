@@ -169,7 +169,7 @@
       ]
     },
     {
-      "title": "Spools",
+      "title": "Inventory",
       "path": "spoolman",
       "icon": "mdi:circle-double",
       "show_icon_and_title": true,
@@ -194,6 +194,12 @@
               "title": "SpoolmanSync (AMS \u2194 Spoolman)",
               "lan_port": 3000,
               "ts_port": 8445
+            },
+            {
+              "key": "hardware",
+              "label": "Hardware",
+              "title": "Hardware Inventory (Build Plates & Nozzles)",
+              "card": "bambu-hardware-v4"
             }
           ]
         }

@@ -36,6 +36,7 @@ import {
   savePrintTags,
   uploadProjectFile,
 } from "../core/api.js";
+import { buildPlateIconSvg } from "../core/hardware-icons.js";
 
 const CARD_CSS = `
 ha-card { width: calc(100% - 24px) !important; max-width: calc(100% - 24px) !important; margin: 8px 12px 20px !important; height: auto !important; min-height: 0 !important; box-sizing: border-box; }
@@ -144,6 +145,20 @@ ha-card { width: calc(100% - 24px) !important; max-width: calc(100% - 24px) !imp
       .pl-refill-btn ha-icon { flex-shrink: 0; color: currentColor; }
       .pl-refill-btn:hover { filter: brightness(1.12); }
       .pl-refill-btn:active { transform: translateY(0.5px); }
+      .pl-status-stack {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+      }
+      .pl-status-stack .pl-note-btn,
+      .pl-status-stack .pl-refill-btn {
+        margin-left: 0;
+        font-size: 10px;
+        padding: 1px 5px;
+        gap: 3px;
+        line-height: 1.25;
+      }
       #cnt-badge {
         display: inline-flex !important;
         align-items: center !important;
@@ -264,6 +279,14 @@ function classifyPrintNote(notes) {
       icon: "mdi:alert-outline",
       label: "Skipped",
       hint: "Click Skipped badge to adjust weight & credit Spoolman",
+    };
+  }
+  if (/hardware mismatch:/i.test(txt)) {
+    return {
+      warn: true,
+      icon: "mdi:alert-outline",
+      label: "HW Mismatch",
+      hint: "Click to edit build plate or nozzle for this print",
     };
   }
   if (/needs review:/i.test(txt)) {
@@ -891,8 +914,8 @@ export class BambuPrintLogTable extends BambuBaseCard {
         p.snapshot_url ? `<span class="badge">IMG</span>` : "",
         p.timelapse_file ? `<span class="badge info">MP4</span>` : "",
         pfCnt
-          ? `<button class="badge ${hasEditable ? "live" : ""} btn-3mf" data-pid="${escHtml(p.id)}" title="${pfCnt} .3mf file(s) (${hasEditable ? "Editable project attached" : "Auto-captured .gcode.3mf"}) — click to view/download">3MF${pfCnt > 1 ? ` ×${pfCnt}` : ""}</button>`
-          : `<button class="btn-3mf-add" data-pid="${escHtml(p.id)}" title="Click or drag &amp; drop editable .3mf project onto this row">+3MF</button>`,
+          ? `<button class="badge ${hasEditable ? "live" : ""} btn-3mf" data-pid="${escHtml(p.id)}" data-tip="${pfCnt} .3mf file(s) (${hasEditable ? "Editable project attached" : "Auto-captured .gcode.3mf"}) — click to view/download">3MF${pfCnt > 1 ? ` ×${pfCnt}` : ""}</button>`
+          : `<button class="btn-3mf-add" data-pid="${escHtml(p.id)}" data-tip="Click or drag &amp; drop editable .3mf project onto this row">+3MF</button>`,
       ].filter(Boolean).join(" ");
       return `
         <tr class="click-row" data-pid="${escHtml(p.id)}">
@@ -906,17 +929,7 @@ export class BambuPrintLogTable extends BambuBaseCard {
             const finStr = fmtClock(finMs, !sameDay);
             return `<div class="dt-stack"><span>${stStr}</span><span class="dt-fin">→ ${finStr}</span></div>`;
           })()}</td>
-          <td style="max-width:280px;"><div class="pl-name-cell">${hasMixedPrinters && this._printerFilter === "all" ? `<span class="bh-printer-tag ${normalizePrinterId(p.printer_id) === "ender_s1_plus" ? "is-ender" : "is-x2d"}">${escHtml(printerFilterLabel(p.printer_id))}</span>` : ""}${escHtml(p.name)}${(() => {
-            const refills = (Array.isArray(p.events) ? p.events : []).filter((e) => e && e.type === "ams_auto_refill");
-            if (!refills.length) return "";
-            const lbl = refills.length > 1 ? `Auto-Refill ×${refills.length}` : "Auto-Refill";
-            const summary = refills.map((e) => e.summary).filter(Boolean).join("; ");
-            return `<button type="button" class="pl-refill-btn" data-pid="${escHtml(p.id)}" aria-label="${escHtml(summary || lbl)}">${mdiIcon("mdi:swap-horizontal", 12)}<span>${escHtml(lbl)}</span></button>`;
-          })()}${(() => {
-            const nm = classifyPrintNote(p.notes);
-            if (!nm) return "";
-            return `<button type="button" class="pl-note-btn${nm.warn ? " is-warn" : ""}" data-pid="${escHtml(p.id)}" aria-label="${escHtml(nm.label)}: ${escHtml(p.notes)}">${mdiIcon(nm.icon, 12)}<span>${escHtml(nm.label)}</span></button>`;
-          })()}</div></td>
+          <td style="max-width:280px;"><div class="pl-name-cell">${hasMixedPrinters && this._printerFilter === "all" ? `<span class="bh-printer-tag ${normalizePrinterId(p.printer_id) === "ender_s1_plus" ? "is-ender" : "is-x2d"}">${escHtml(printerFilterLabel(p.printer_id))}</span>` : ""}${escHtml(p.name)}</div></td>
           <td style="white-space:nowrap;">
             ${(() => {
               const cur = pTags[0] || "";
@@ -924,7 +937,7 @@ export class BambuPrintLogTable extends BambuBaseCard {
               const pal = cur ? getTagPalette(cur, getTagPresets(this._config), isLightTheme(this._hass)) : null;
               const col = pal ? `color:${pal.fg};border-color:${pal.bd};background:${pal.bg};` : "color:var(--secondary-text-color,#9AA3B0);";
               const allLbl = pTags.length ? pTags.join(", ") : "Untagged";
-              return `<button type="button" class="row-tag-btn tb-btn" data-pid="${escHtml(p.id)}" data-cur="${escHtml(cur)}" aria-label="${escHtml(`Tags: ${allLbl}`)}" title="${escHtml(allLbl)}" style="padding:2px 7px;font-size:var(--bh-fs-sm);font-weight:700;display:inline-flex;align-items:center;gap:4px;${col}"><span>${cur ? escHtml(cur) : "—"}</span>${extraCnt > 0 ? `<span style="font-size:var(--bh-fs-xs);opacity:0.85;">+${extraCnt}</span>` : ""}<span style="opacity:0.55;font-size:var(--bh-fs-xs);">▼</span></button>`;
+              return `<button type="button" class="row-tag-btn tb-btn" data-pid="${escHtml(p.id)}" data-cur="${escHtml(cur)}" aria-label="${escHtml(`Tags: ${allLbl}`)}" data-tip="${escHtml(allLbl)}" style="padding:2px 7px;font-size:var(--bh-fs-sm);font-weight:700;display:inline-flex;align-items:center;gap:4px;${col}"><span>${cur ? escHtml(cur) : "—"}</span>${extraCnt > 0 ? `<span style="font-size:var(--bh-fs-xs);opacity:0.85;">+${extraCnt}</span>` : ""}<span style="opacity:0.55;font-size:var(--bh-fs-xs);">▼</span></button>`;
             })()}
           </td>
           <td style="max-width:290px;">
@@ -935,7 +948,7 @@ export class BambuPrintLogTable extends BambuBaseCard {
               const shown = fList.slice(0, 2);
               const extra = fList.length - shown.length;
               return `
-                <div title="${escHtml(fList.join(" · "))}" style="display:flex;flex-direction:column;gap:3px;">
+                <div data-tip="${escHtml(fList.join(" · "))}" style="display:flex;flex-direction:column;gap:3px;">
                   ${shown.map((fn, idx) => {
                     const sw = (pc.cols && pc.cols[idx]) || pc.bg;
                     return `<span style="display:inline-flex;align-items:center;gap:5px;line-height:1.25;">
@@ -948,7 +961,23 @@ export class BambuPrintLogTable extends BambuBaseCard {
               `;
             })()}
           </td>
-          <td class="pl-status-td" style="white-space:nowrap;"><span class="badge ${stCls}">${escHtml(p.status)}</span></td>
+          <td class="pl-status-td" style="white-space:nowrap;">
+            <div class="pl-status-stack">
+              <span class="badge ${stCls}">${escHtml(p.status)}</span>
+              ${(() => {
+                const refills = (Array.isArray(p.events) ? p.events : []).filter((e) => e && e.type === "ams_auto_refill");
+                if (!refills.length) return "";
+                const lbl = refills.length > 1 ? `Refill ×${refills.length}` : "Auto-Refill";
+                const summary = refills.map((e) => e.summary).filter(Boolean).join("; ");
+                return `<button type="button" class="pl-refill-btn" data-pid="${escHtml(p.id)}" aria-label="${escHtml(summary || lbl)}">${mdiIcon("mdi:swap-horizontal", 11)}<span>${escHtml(lbl)}</span></button>`;
+              })()}
+              ${(() => {
+                const nm = classifyPrintNote(p.notes);
+                if (!nm) return "";
+                return `<button type="button" class="pl-note-btn${nm.warn ? " is-warn" : ""}" data-pid="${escHtml(p.id)}" aria-label="${escHtml(nm.label)}: ${escHtml(p.notes)}">${mdiIcon(nm.icon, 11)}<span>${escHtml(nm.label)}</span></button>`;
+              })()}
+            </div>
+          </td>
           <td style="text-align:right;white-space:nowrap;">${escHtml(p.duration)}</td>
           <td style="text-align:right;white-space:nowrap;">${p.weight_g} g</td>
           <td style="text-align:right;white-space:nowrap;">$${Number(p.cost || 0).toFixed(2)}</td>
@@ -1064,7 +1093,7 @@ export class BambuPrintLogTable extends BambuBaseCard {
               ${fList.length ? fList.map((fn, i) => `<div style="display:flex;align-items:center;gap:6px;"><span style="width:8px;height:8px;border-radius:2px;background:${(pc.cols && pc.cols[i]) || pc.bg};border:1px solid ${ttSwBd};flex-shrink:0;"></span><span>${escHtml(fn)}${filamentIdTagHtml(fpPairs[i], false)}${showSpoolG && fpPairs[i]?.grams ? ` <span style="color:${ttMuted};">· ${Number(fpPairs[i].grams).toFixed(1)}g</span>` : ""}</span></div>`).join("") : `<span style="color:${ttMuted};">No filament logged</span>`}
             </div>
             <div style="font-size:var(--bh-fs-xs,11px);color:${ttMuted};border-top:1px solid ${ttDiv};padding-top:4px;">
-              ${fmtClock(pObj.start_ms, true, true)} · ${escHtml(pObj.duration)} · ${pObj.weight_g}g · $${Number(pObj.cost || 0).toFixed(2)}${pObj.bed ? ` · ${escHtml(pObj.bed)}` : ""}${noz ? `<br>${escHtml(noz)}` : ""}
+              ${fmtClock(pObj.start_ms, true, true)} · ${escHtml(pObj.duration)} · ${pObj.weight_g}g · $${Number(pObj.cost || 0).toFixed(2)}${pObj.bed ? `<div style="display:inline-flex;align-items:center;gap:4px;margin-top:2px;">${buildPlateIconSvg(pObj.plate_style || "", { size: 13, name: pObj.bed, printerId: pObj.printer_id, accentColor: pObj.plate_color || "" })}<span>${escHtml(pObj.bed)}</span></div>` : ""}${noz ? `<br>${escHtml(noz)}` : ""}
             </div>
             ${refillHtml}
             ${noteHtml}
