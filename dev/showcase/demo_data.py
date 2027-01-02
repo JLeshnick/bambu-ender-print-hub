@@ -169,7 +169,6 @@ def _impeller_slices():
     count = int(height / lh)
     n_blades = 11
     for i in range(count):
-        t = i / count
         z = (i + 1) * lh
         paths = []
         if z <= 5.5:

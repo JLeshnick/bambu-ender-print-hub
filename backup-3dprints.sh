@@ -512,7 +512,7 @@ if [ -n "$BACKUP_REMOTE" ] && ! rclone copy "$STACK_DIR/ha-config/backups" "$BAC
   GDRIVE_OK="false"
   GDRIVE_ERR="${GDRIVE_ERR}ha-backups failed; "
 fi
-if [ -n "$BACKUP_REMOTE" ] && ! rclone copy "$STACK_DIR/files" "$BACKUP_REMOTE/files" --filter "- /**/.*.part*" --filter "- /.x2d-3mf-cache/**" --filter "- /projects/.cache3d/**" --filter "- /projects/.cloud_tasks_cache.json" --filter "- /db/**" --filter "- /syncthing-config/key.pem" --filter "- /syncthing-config/config.xml" "${RCLONE_FLAGS[@]}"; then
+if [ -n "$BACKUP_REMOTE" ] && ! rclone copy "$STACK_DIR/files" "$BACKUP_REMOTE/files" --filter "- /**/.*.part*" --filter "- /.x2d-3mf-cache/**" --filter "- /projects/.cache3d/**" --filter "- /projects/.uploads/**" --filter "- /projects/.cloud_tasks_cache.json" --filter "- /state/.bambu_cloud_token.json" --filter "- /db/**" --filter "- /syncthing-config/key.pem" --filter "- /syncthing-config/config.xml" "${RCLONE_FLAGS[@]}"; then
   GDRIVE_OK="false"
   GDRIVE_ERR="${GDRIVE_ERR}files failed; "
 fi

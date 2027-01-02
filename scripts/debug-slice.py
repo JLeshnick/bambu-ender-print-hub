@@ -15,7 +15,11 @@ import subprocess
 
 STACK_DIR = pathlib.Path(__file__).resolve().parent.parent
 LOGS_DIR = STACK_DIR / "logs"
-PI_HEALTH = STACK_DIR / "ha-config/www/pi_health.json"
+PI_HEALTH = (
+    STACK_DIR / "files/state/pi_health.json"
+    if (STACK_DIR / "files/state/pi_health.json").exists()
+    else STACK_DIR / "ha-config/www/pi_health.json"
+)
 CONTAINERS = ["homeassistant", "syncthing", "spoolman", "spoolmansync-app", "project-vault"]
 
 

@@ -993,6 +993,8 @@ export class BambuPrintLogTable extends BambuBaseCard {
     tbody.querySelectorAll(".row-tag-btn").forEach((btn) => {
       btn.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        const rt = document.getElementById("bambu-pl-hover-tip");
+        if (rt) rt.style.display = "none";
         const pid = btn.dataset.pid;
         const cur = btn.dataset.cur || "";
         const pr0 = (this._prints || []).find((x) => String(x.id) === String(pid));

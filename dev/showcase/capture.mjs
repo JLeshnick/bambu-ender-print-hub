@@ -156,8 +156,8 @@ for (const dark of [true, false]) {
   });
   await d.step("live-3d", async () => {
     await d.page.locator("#cm-tab-3d").first().click();
-    await d.page.locator("#bambu-print-modal-host #v3-slider").first().waitFor({ state: "visible", timeout: 25000 });
-    await d.wait(10000);
+    await d.page.locator("#bambu-print-modal-host #v3-slider").first().waitFor({ state: "visible", timeout: 30000 });
+    await d.wait(12000);
     await d.page.locator("#bambu-print-modal-host #v3-slider").first().evaluate((el) => {
       const target = Math.max(10, Math.round(Number(el.max || 240) * 0.44));
       el.value = String(target);

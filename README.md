@@ -45,11 +45,14 @@ The model inside the chamber is **your actual print**, parsed straight from its 
 
 ### Live chamber camera & 3D, one click apart
 
-Tap the chamber to open the unified live modal — toggle straight between the **Live Camera** feed and the **Live 3D** view without losing chamber temps, lighting/camera controls, door status, or build plate/nozzle verification.
+Tap the chamber to open the unified live modal — flip straight between the **Live Camera** feed and the interactive **Live 3D** view without losing chamber temps, lighting/camera controls, door status, or plate/nozzle verification. In **Live 3D**, scrub to any earlier layer to inspect internal infill and preview elapsed time, filament, and cost — a translucent plane and live marker stay locked at the printer's current layer with a one-tap **Back to L###** link.
 
-<img src="docs/images/showcase/camera.webp" width="100%" alt="Live chamber camera modal showing a teal twisted planter mid-print on a textured PEI plate with Live Camera and Live 3D header toggle and chamber telemetry panel">
-
-<sub>Sample chamber frame generated for the README; the modal UI, segmented toggle, and telemetry sidebar are captured live from the app.</sub>
+<table>
+<tr>
+<td width="50%"><img src="docs/images/showcase/camera.webp" width="100%" alt="Live chamber camera modal showing a teal twisted planter mid-print on a textured PEI plate with Live Camera and Live 3D header toggle"><br><b>Live Chamber Camera</b><br><sub>Sample chamber frame generated for the README; modal UI, toggle, and telemetry panel are captured live.</sub></td>
+<td width="50%"><img src="docs/images/showcase/live-3d.webp" width="100%" alt="Live 3D modal scrubbed to layer 106 of 240 while the live layer plane floats at layer 163 with internal gyroid infill and live preview cost/weight stats"><br><b>Live 3D, scrubbed off the live layer</b><br><sub>Translucent plane marks live <b>L163</b> while inspecting <b>L106</b> infill, ETA, filament used, and estimated cost.</sub></td>
+</tr>
+</table>
 
 ### Full Ender 3 S1 Plus view
 
@@ -71,24 +74,35 @@ Drag a roll straight onto any AMS slot, external holder, or the Ender. The shelf
 
 ### Every print, remembered
 
-Nothing to fill in. Filament, cost, duration, build plate, nozzles, pauses, and mid-print **AMS auto-refills** log automatically — with instant search, multi-filter pills, `.3mf` vault linking, and CSV/JSON export.
+Nothing to fill in. Every filament logs as **Brand Material - Name**, alongside cost, duration, build plate, nozzles, pauses, colorful multi-tags, and mid-print **AMS auto-refills** — with instant search, multi-filter pills, `.3mf` vault linking, and CSV/JSON export.
 
-<img src="docs/images/showcase/log.webp" width="100%" alt="Print log showing 328 sample prints across both printers with thumbnails, tags, engineering filaments, status badges including Auto-Refill, weight, and cost">
+<img src="docs/images/showcase/log.webp" width="100%" alt="Print log showing 342 sample prints across both printers with thumbnails, color-coded tags, full Brand Material - Name filaments, Auto-Refill badges, weight, and cost">
 
-### Inspect any print in 3D — or check its heat history
+### Inspect complex 3D prints — or check their heat history
 
-Orbit the model with solid 3D beads (lifted cleanly for dark carbon-fiber filaments), scrub through any layer to preview ETA/cost/weight, or inspect temperature, fan, and humidity curves with staggered **AMS Auto-Refill** and **HMS** event markers.
+Orbit dual-extruder engineering models with solid 3D beads (lifted cleanly for dark carbon-fiber filaments), scrub through any layer, or inspect temperature, fan, and humidity curves with staggered **AMS Auto-Refill** and **HMS** event markers.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/showcase/detail-vase.webp" width="100%" alt="Interactive 3D view of a coaxial silk spiral vase with layer slider and ViewCube"><br><b>Multi-color &amp; silk 3D previews</b><br><sub>Preserves embedded multi-color G-code palettes with a clickable ViewCube, layer slider, and replay button.</sub></td>
-<td width="50%"><img src="docs/images/showcase/detail-louver.webp" width="100%" alt="Interactive 3D view of a dark PA6-CF enclosure vent louver with crisp lighting and engineering tags"><br><b>Dark engineering prints stay legible</b><br><sub>Solid bead shading and raised detail caps keep carbon-fiber nylon and PC-CF parts crisp instead of crushed to black.</sub></td>
+<td width="50%"><img src="docs/images/showcase/detail-impeller.webp" width="100%" alt="Interactive 3D view of a dual-material PA6-CF and Signal Orange centrifugal turbine impeller sliced at layer 84 of 116 revealing 11 curved blades"><br><b>Dual-material engineering previews</b><br><sub><b>PA6-CF + Signal Orange</b> turbine impeller sliced at <b>L84</b>, keeping dark carbon-fiber beads and curved blades crisp.</sub></td>
+<td width="50%"><img src="docs/images/showcase/detail-gears.webp" width="100%" alt="Interactive 3D view of a dual-material planetary gear set with outer ring gear, 3 planet gears, and contrasting central sun gear"><br><b>Multi-gear assemblies &amp; pauses</b><br><sub>Outer ring, 3 planet gears, and contrasting sun gear with linked <b>AMS Auto-Refill</b> and pause history.</sub></td>
 </tr>
 </table>
 
 <img src="docs/images/showcase/detail-curves.webp" width="100%" alt="Single-print telemetry curves showing nozzle, bed, and chamber temperatures with staggered AMS Auto-Refill and HMS event markers">
 
 <sub>Four-lane staggered event pills keep closely-spaced AMS auto-refills and HMS alerts readable right on top of the heat curves.</sub>
+
+### Crisp custom controls & tooltips
+
+No generic browser `<select>` menus or plain native hover popups — every dropdown and tooltip matches the industrial UI in both light and dark modes.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/showcase/custom-dropdown.webp" width="100%" alt="Print Log with the custom color-coded tag dropdown open showing Engineering, Functional, Workshop, Prototype, Household, and Gift"><br><b>Color-coded custom dropdowns</b><br><sub>Switch tags, printers, plates, nozzles, and sort modes with clean keyboard-friendly menus and swatch dots.</sub></td>
+<td width="50%"><img src="docs/images/showcase/custom-tooltip.webp" width="100%" alt="Spool Shelf with rich custom hover tooltip over a PA6-CF spool showing remaining weight, price, K-values, Last Print, and recommended temps"><br><b>Rich spool &amp; row tooltips</b><br><sub>Hover any roll to see remaining weight, cost/g, spent so far, K-values, recommended temps, and last print result.</sub></td>
+</tr>
+</table>
 
 ### Right where you expect it
 
