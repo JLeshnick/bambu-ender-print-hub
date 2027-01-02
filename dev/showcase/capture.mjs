@@ -159,7 +159,8 @@ for (const dark of [true, false]) {
     const slider = d.page.locator("#bambu-print-modal-host #v3-slider").first();
     await slider.waitFor({ state: "visible", timeout: 45000 });
     await d.page.waitForFunction(() => {
-      const el = document.querySelector("#bambu-print-modal-host #v3-slider");
+      const host = document.querySelector("#bambu-print-modal-host");
+      const el = host?.shadowRoot?.querySelector("#v3-slider") || host?.querySelector("#v3-slider");
       return el && Number(el.max || 0) > 10;
     }, { timeout: 45000 });
     await d.wait(6000);
