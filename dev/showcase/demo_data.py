@@ -142,75 +142,70 @@ def _gear_pts(cx, cy, r_base, teeth, tooth_amp=0.10, steps=None, phase=0.0):
 
 
 def _impeller_slices():
-    """Complex dual-material centrifugal turbine impeller:
-    mounting flange with 6 bolt holes, chamfered hub + keyway bore,
-    11 swept curved helical blades, tapered outer shroud, and contrasting collar lip.
+    """Clean dual-material open centrifugal turbine impeller (zero overlapping faces):
+    chamfered mounting flange with 6 bolt holes, tapered hub + keyway bore,
+    9 swept curved helical blades with contrasting upper edge accent, and nose collar.
     """
-    height, lh = 58.0, 0.50
+    height, lh = 52.0, 0.50
     count = int(height / lh)
-    n_blades = 11
+    n_blades = 9
     for i in range(count):
         z = (i + 1) * lh
         paths = []
-        if z <= 5.5:
-            # Lower mounting flange with 6 bolt-hole cutouts + accent rim
-            t_idx = 1 if (1.5 <= z <= 3.5) else 0
-            paths.append(("Outer wall", _circle_pts(128, 128, 64, 96), t_idx))
-            paths.append(("Inner wall", _circle_pts(128, 128, 62.6, 84), 0))
-            paths.append(("Inner wall", _circle_pts(128, 128, 12, 36), 0))
+        if z <= 5.0:
+            # Lower mounting flange with 6 bolt-hole cutouts + clean accent rim band
+            r_flange = 60.5 if i == 0 else (62.0 if z <= 4.5 else 61.0)
+            t_idx = 1 if (1.5 <= z <= 3.0) else 0
+            paths.append(("Outer wall", _circle_pts(128, 128, r_flange, 96), t_idx))
+            paths.append(("Inner wall", _circle_pts(128, 128, 11.5, 36), 0))
             for b in range(6):
                 ba = 2 * math.pi * b / 6
-                bx, by = 128 + 53.5 * math.cos(ba), 128 + 53.5 * math.sin(ba)
-                paths.append(("Inner wall", _circle_pts(bx, by, 4.4, 18), 0))
-            if i < 2 or i >= int(4.5 / lh):
-                for rr in range(18, 60, 4):
-                    paths.append(("Bottom surface" if i < 2 else "Top surface", _circle_pts(128, 128, rr, 60), 0))
-        elif z <= 43.0:
-            bt = (z - 5.5) / 37.5
-            # Central chamfered hub tapering gracefully upward
-            r_hub = 27.0 - 10.5 * (bt ** 0.85)
+                bx, by = 128 + 51.0 * math.cos(ba), 128 + 51.0 * math.sin(ba)
+                paths.append(("Inner wall", _circle_pts(bx, by, 4.2, 20), 0))
+            # Solid top/bottom concentric rings strictly inside the bolt circle (r=46.8 inner edge)
+            if i < 2 or z >= 4.5:
+                surf = "Bottom surface" if i < 2 else "Top surface"
+                for rr in (16, 22, 28, 34, 40, 44):
+                    paths.append((surf, _circle_pts(128, 128, rr, 64), 0))
+        elif z <= 42.0:
+            bt = (z - 5.0) / 37.0
+            # Central chamfered hub tapering smoothly upward (strictly inside blade roots)
+            r_hub = 25.0 - 11.0 * (bt ** 0.85)
             paths.append(("Outer wall", _circle_pts(128, 128, r_hub, 56), 0))
-            paths.append(("Inner wall", _circle_pts(128, 128, r_hub - 1.2, 48), 0))
-            # Shaft bore with rectangular keyway
+            paths.append(("Inner wall", _circle_pts(128, 128, r_hub - 1.4, 48), 0))
+            # Shaft bore with rectangular keyway (strictly inside hub inner wall)
             bore = []
             for k in range(37):
                 a = 2 * math.pi * k / 36
-                rb = 11.4 if abs(a - math.pi * 0.5) < 0.24 else 9.0
+                rb = 10.6 if abs(a - math.pi * 0.5) < 0.22 else 8.5
                 bore.append((128 + rb * math.cos(a), 128 + rb * math.sin(a)))
             paths.append(("Inner wall", bore, 0))
-            # 11 swept curved helical impeller blades
-            r_tip = 58.0 - 14.0 * max(0.0, bt - 0.35) ** 1.15
-            twist_z = bt * 0.62
+            # 9 swept curved helical impeller blades — strictly outside r_hub, no outer skirt clipping
+            r_start = r_hub + 1.2
+            r_tip = 56.0 - 24.0 * (bt ** 1.15)
+            twist_z = bt * 0.72
+            t_blade = 1 if z > 34.0 else 0
             for b in range(n_blades):
                 a0 = 2 * math.pi * b / n_blades + twist_z
                 fwd, rev = [], []
                 for s in range(10):
                     u = s / 9.0
-                    rr = (r_hub - 0.6) + (r_tip - r_hub + 0.6) * u
-                    aa = a0 + 0.92 * (u ** 1.22)
-                    half_w = (2.1 - 0.7 * u) / max(rr, 10.0)
+                    rr = r_start + (r_tip - r_start) * u
+                    aa = a0 + 0.68 * (u ** 1.25)
+                    half_w = (2.1 - 0.55 * u) / max(rr, 12.0)
                     fwd.append((128 + rr * math.cos(aa + half_w), 128 + rr * math.sin(aa + half_w)))
                     rev.append((128 + rr * math.cos(aa - half_w), 128 + rr * math.sin(aa - half_w)))
                 blade = fwd + list(reversed(rev)) + [fwd[0]]
-                t_idx = 1 if (35.0 <= z <= 38.5) else 0
-                paths.append(("Outer wall", blade, t_idx))
-            # Tapered outer shroud ring framing the blades
-            if z >= 14.0:
-                sh_t = (z - 14.0) / 29.0
-                r_sh = 59.5 - 15.0 * (sh_t ** 1.1)
-                t_sh = 1 if (z >= 40.5) else 0
-                paths.append(("Outer wall", _circle_pts(128, 128, r_sh, 84), t_sh))
-                paths.append(("Inner wall", _circle_pts(128, 128, r_sh - 2.2, 72), 0))
+                paths.append(("Outer wall", blade, t_blade))
         else:
-            # Contrasting upper inlet shroud collar lip (T1)
-            ct = (z - 43.0) / 15.0
-            r_out = 44.5 - 6.0 * math.sin(ct * math.pi * 0.55)
-            r_in = 34.0 - 4.0 * math.sin(ct * math.pi * 0.5)
-            paths.append(("Outer wall", _circle_pts(128, 128, r_out, 72), 1))
-            paths.append(("Inner wall", _circle_pts(128, 128, r_out - 1.5, 60), 1))
-            paths.append(("Inner wall", _circle_pts(128, 128, r_in, 56), 1))
-            if i % 2 == 0 or i >= count - 2:
-                paths.append(("Top surface", _circle_pts(128, 128, (r_out + r_in) * 0.5, 56), 1))
+            # Contrasting upper hub nose collar cap (T1 Signal Orange)
+            ct = (z - 42.0) / 10.0
+            r_out = 14.0 - 3.2 * (ct ** 0.9)
+            r_in = max(8.5, r_out - 1.5)
+            paths.append(("Outer wall", _circle_pts(128, 128, r_out, 56), 1))
+            paths.append(("Inner wall", _circle_pts(128, 128, r_in, 44), 1))
+            if i >= count - 2:
+                paths.append(("Top surface", _circle_pts(128, 128, (r_out + r_in) * 0.5, 44), 1))
         yield z, paths
 
 
@@ -312,7 +307,7 @@ MODELS = {
     "Gridfinity Bin 2x2": (_gridfinity_slices, 42, 0.35),
     "Planetary Gear Set": (_planetary_slices, 22, 0.30),
     "Desk Lamp Shade": (lambda: _simple_slices(58, 0.05, 12, 0.9, -0.30, 118, 0.5), 118, 0.5),
-    "Turbine Impeller": (_impeller_slices, 58, 0.50),
+    "Turbine Impeller": (_impeller_slices, 52, 0.50),
 }
 
 
@@ -435,8 +430,15 @@ def build_history():
                 if end > now - dt.timedelta(minutes=150) or start.hour >= night:
                     break
                 r = rnd.random()
-                status = "Success" if back < 6 or r > 0.08 else ("Failed" if r > 0.032 else "Cancelled")
-                done = 1.0 if status == "Success" else rnd.uniform(0.14, 0.72)
+                if back == 3 and printer == "x2d":
+                    status, done = "Failed", 0.36
+                elif back == 5 and printer == "ender_s1_plus":
+                    status, done = "Cancelled", 0.48
+                elif back < 6:
+                    status, done = "Success", 1.0
+                else:
+                    status = "Success" if r > 0.08 else ("Failed" if r > 0.032 else "Cancelled")
+                    done = 1.0 if status == "Success" else rnd.uniform(0.14, 0.72)
                 end = start + dt.timedelta(minutes=mins * done)
                 out.append((start, end, printer, job, status, done))
                 cursor = end + dt.timedelta(minutes=rnd.randint(35, 170))

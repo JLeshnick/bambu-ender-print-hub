@@ -42,8 +42,19 @@ async def main():
                 print("Dashboard already exists")
             else:
                 await call(type="lovelace/dashboards/create", url_path="3d-printing", title="3D Printing",
-                           icon="mdi:printer-3d", show_in_sidebar=True, require_admin=False)
+                           icon="mdi:printer-3d-nozzle", show_in_sidebar=True, require_admin=False)
                 print("Created dashboard /3d-printing")
+
+            # Make 3D Printing the default panel and hide default Overview ("Home") from the sidebar
+            for msg in (
+                {"type": "frontend/set_system_data", "key": "core", "value": {"default_panel": "3d-printing"}},
+                {"type": "frontend/update_panel", "url_path": "lovelace", "show_in_sidebar": False},
+            ):
+                n += 1
+                await ws.send_json({"id": n, **msg})
+                res = await ws.receive_json()
+                if not res.get("success"):
+                    print(f"NOTE: {msg['type']} skipped: {res.get('error')}")
 
 asyncio.run(main())
 '''
