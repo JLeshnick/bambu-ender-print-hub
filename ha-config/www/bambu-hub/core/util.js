@@ -734,6 +734,16 @@ export function openCustomSelectMenu(anchorEl, options, currentVal, onSelect) {
   }
   closeCustomSelectMenu();
   if (_activeMenuCleanup) { try { _activeMenuCleanup(); } catch (_) {} _activeMenuCleanup = null; }
+  // Hide any active hover tooltips so they never sit behind/above an open dropdown menu.
+  try {
+    const plTip = document.getElementById("bambu-pl-hover-tip");
+    if (plTip) plTip.style.display = "none";
+    const root = anchorEl?.getRootNode?.();
+    const bhTip = root?.querySelector?.(".bh-tip");
+    if (bhTip) bhTip.style.display = "none";
+    const spTip = root?.getElementById?.("spool-tt");
+    if (spTip) spTip.classList.remove("visible");
+  } catch (_) {}
   _activeCustomAnchor = anchorEl;
   const rect = anchorEl.getBoundingClientRect();
   const menu = document.createElement("div");

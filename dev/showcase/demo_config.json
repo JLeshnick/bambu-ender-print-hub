@@ -1,0 +1,971 @@
+{
+  "seed": 11,
+  "timezone": "America/New_York",
+  "history_days": 119,
+  "live_print": {
+    "x2d_name": "Twisted Planter",
+    "x2d_spool_id": 2,
+    "x2d_progress_pct": 68,
+    "x2d_layer": 163,
+    "x2d_total_layers": 240,
+    "x2d_remaining_h": 1.13,
+    "x2d_weight_g": 118,
+    "ender_filename": "Gridfinity Baseplate 4x4.gcode",
+    "ender_spool_id": 6,
+    "ender_progress_pct": 54,
+    "ender_layer": 61,
+    "ender_total_layers": 113,
+    "ender_remaining_h": 2.05
+  },
+  "spools": [
+    {
+      "id": 1,
+      "vendor": "Bambu Lab",
+      "name": "Matte Charcoal",
+      "material": "PLA",
+      "color": "334155",
+      "remaining_g": 742,
+      "price": 19.99,
+      "slot": "ams_1_tray_1",
+      "density": 1.32,
+      "extruder_temp_c": 220,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 2,
+      "vendor": "Polymaker",
+      "name": "PolyTerra Arctic Teal",
+      "material": "PLA",
+      "color": "2DD4BF",
+      "remaining_g": 581,
+      "price": 17.99,
+      "slot": "ams_1_tray_2",
+      "density": 1.31,
+      "extruder_temp_c": 215,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 3,
+      "vendor": "Polymaker",
+      "name": "Carbon Fiber Nylon",
+      "material": "PA6-CF",
+      "color": "2E3440",
+      "remaining_g": 488,
+      "price": 69.99,
+      "slot": "ams_1_tray_3",
+      "density": 1.17,
+      "extruder_temp_c": 290,
+      "bed_temp_c": 80
+    },
+    {
+      "id": 4,
+      "vendor": "Bambu Lab",
+      "name": "Silk Aurora",
+      "material": "PLA",
+      "color": "EC4899,8B5CF6,38BDF8",
+      "remaining_g": 428,
+      "price": 24.99,
+      "slot": "ams_1_tray_4",
+      "density": 1.24,
+      "extruder_temp_c": 225,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 5,
+      "vendor": "Polymaker",
+      "name": "Arctic Grey",
+      "material": "PETG-CF",
+      "color": "64748B",
+      "remaining_g": 655,
+      "price": 34.99,
+      "slot": "externalspool2_external_spool",
+      "density": 1.29,
+      "extruder_temp_c": 255,
+      "bed_temp_c": 75
+    },
+    {
+      "id": 6,
+      "vendor": "eSUN",
+      "name": "Signal Orange",
+      "material": "PLA+",
+      "color": "F58A34",
+      "remaining_g": 517,
+      "price": 18.5,
+      "slot": "ender",
+      "density": 1.24,
+      "extruder_temp_c": 215,
+      "bed_temp_c": 60
+    },
+    {
+      "id": 7,
+      "vendor": "Bambu Lab",
+      "name": "Polycarbonate Blend",
+      "material": "PC-CF",
+      "color": "1E293B",
+      "remaining_g": 812,
+      "price": 74.99,
+      "slot": "",
+      "density": 1.2,
+      "extruder_temp_c": 295,
+      "bed_temp_c": 100
+    },
+    {
+      "id": 8,
+      "vendor": "Prusament",
+      "name": "Galaxy Black",
+      "material": "ASA",
+      "color": "2E303A",
+      "remaining_g": 690,
+      "price": 34.99,
+      "slot": "",
+      "density": 1.07,
+      "extruder_temp_c": 260,
+      "bed_temp_c": 100
+    },
+    {
+      "id": 9,
+      "vendor": "Overture",
+      "name": "Matte Forest",
+      "material": "PLA",
+      "color": "15803D",
+      "remaining_g": 614,
+      "price": 16.99,
+      "slot": "",
+      "density": 1.31,
+      "extruder_temp_c": 220,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 10,
+      "vendor": "Bambu Lab",
+      "name": "95A HF Signal Blue",
+      "material": "TPU",
+      "color": "2563EB",
+      "remaining_g": 884,
+      "price": 34.99,
+      "slot": "",
+      "density": 1.21,
+      "extruder_temp_c": 230,
+      "bed_temp_c": 35
+    },
+    {
+      "id": 11,
+      "vendor": "Polymaker",
+      "name": "Translucent Red",
+      "material": "PETG",
+      "color": "DC2626",
+      "remaining_g": 838,
+      "price": 21.99,
+      "slot": "",
+      "density": 1.27,
+      "extruder_temp_c": 245,
+      "bed_temp_c": 75
+    },
+    {
+      "id": 12,
+      "vendor": "Bambu Lab",
+      "name": "Basic Jade White",
+      "material": "PLA",
+      "color": "E8EDF2",
+      "remaining_g": 913,
+      "price": 19.99,
+      "slot": "",
+      "density": 1.24,
+      "extruder_temp_c": 220,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 13,
+      "vendor": "Prusament",
+      "name": "Galaxy Black",
+      "material": "PETG",
+      "color": "3F3F5A",
+      "remaining_g": 118,
+      "price": 29.99,
+      "slot": "",
+      "density": 1.27,
+      "extruder_temp_c": 250,
+      "bed_temp_c": 80
+    },
+    {
+      "id": 14,
+      "vendor": "Polymaker",
+      "name": "PolyLite Aero White",
+      "material": "ASA",
+      "color": "CBD5E1",
+      "remaining_g": 960,
+      "price": 29.99,
+      "slot": "",
+      "density": 1.07,
+      "extruder_temp_c": 260,
+      "bed_temp_c": 100
+    },
+    {
+      "id": 15,
+      "vendor": "Bambu Lab",
+      "name": "Lava Grey",
+      "material": "PLA-CF",
+      "color": "4B5563",
+      "remaining_g": 392,
+      "price": 31.99,
+      "slot": "",
+      "density": 1.29,
+      "extruder_temp_c": 225,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 16,
+      "vendor": "Sunlu",
+      "name": "Lemon Yellow",
+      "material": "PLA+",
+      "color": "FACC15",
+      "remaining_g": 286,
+      "price": 13.99,
+      "slot": "",
+      "density": 1.24,
+      "extruder_temp_c": 215,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 17,
+      "vendor": "Bambu Lab",
+      "name": "Silver",
+      "material": "ABS",
+      "color": "94A3B8",
+      "remaining_g": 725,
+      "price": 22.99,
+      "slot": "",
+      "density": 1.05,
+      "extruder_temp_c": 265,
+      "bed_temp_c": 95
+    },
+    {
+      "id": 18,
+      "vendor": "Bambu Lab",
+      "name": "For PLA/PETG",
+      "material": "SUPPORT",
+      "color": "F1F5F9",
+      "remaining_g": 460,
+      "price": 34.99,
+      "slot": "",
+      "density": 1.26,
+      "extruder_temp_c": 220,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 19,
+      "vendor": "Hatchbox",
+      "name": "Wood Walnut",
+      "material": "PLA",
+      "color": "92623A",
+      "remaining_g": 447,
+      "price": 24.99,
+      "slot": "",
+      "density": 1.15,
+      "extruder_temp_c": 210,
+      "bed_temp_c": 55
+    },
+    {
+      "id": 20,
+      "vendor": "Siraya Tech",
+      "name": "Glass-Reinforced",
+      "material": "PAHT-CF",
+      "color": "18181B",
+      "remaining_g": 145,
+      "price": 79.99,
+      "slot": "",
+      "density": 1.18,
+      "extruder_temp_c": 295,
+      "bed_temp_c": 90
+    }
+  ],
+  "hardware": [
+    {
+      "kind": "plate",
+      "printer_id": "x2d",
+      "name": "Bambu Textured PEI",
+      "brand": "Bambu Lab",
+      "spec": "256\u00d7256 mm",
+      "nozzle_size_mm": "",
+      "slicer_bed_type": "textured_pei_plate",
+      "visual_style": "bambu_textured_pei",
+      "accent_color": "#D9A441",
+      "status": "active",
+      "installed_slot": "x2d:plate",
+      "notes": "Default workhorse plate"
+    },
+    {
+      "kind": "plate",
+      "printer_id": "x2d",
+      "name": "Smooth PEI / High Temp",
+      "brand": "Bambu Lab",
+      "spec": "256\u00d7256 mm",
+      "nozzle_size_mm": "",
+      "slicer_bed_type": "high_temp_plate",
+      "visual_style": "bambu_smooth_pei",
+      "accent_color": "#334155",
+      "status": "active",
+      "installed_slot": "",
+      "notes": "Used for PA6-CF & PC-CF"
+    },
+    {
+      "kind": "plate",
+      "printer_id": "x2d",
+      "name": "CryoGrip Pro Glacier",
+      "brand": "BIQU",
+      "spec": "256\u00d7256 mm",
+      "nozzle_size_mm": "",
+      "slicer_bed_type": "cool_plate",
+      "visual_style": "biqu_glacier",
+      "accent_color": "#3B7FA8",
+      "status": "active",
+      "installed_slot": "",
+      "notes": "Low-temp PLA & PETG grip"
+    },
+    {
+      "kind": "plate",
+      "printer_id": "x2d",
+      "name": "Engineering Plate",
+      "brand": "Bambu Lab",
+      "spec": "256\u00d7256 mm",
+      "nozzle_size_mm": "",
+      "slicer_bed_type": "engineering_plate",
+      "visual_style": "bambu_engineering",
+      "accent_color": "#64748B",
+      "status": "active",
+      "installed_slot": "",
+      "notes": "Glue stick for nylon/PC"
+    },
+    {
+      "kind": "nozzle",
+      "printer_id": "x2d",
+      "name": "0.4mm Hardened #1",
+      "brand": "Bambu Lab",
+      "spec": "Hardened Steel",
+      "nozzle_size_mm": "0.4",
+      "slicer_bed_type": "",
+      "visual_style": "nozzle_hardened",
+      "accent_color": "#64748B",
+      "status": "active",
+      "installed_slot": "x2d:left",
+      "notes": "Primary CF/GF left nozzle"
+    },
+    {
+      "kind": "nozzle",
+      "printer_id": "x2d",
+      "name": "0.4mm Hardened #2",
+      "brand": "Bambu Lab",
+      "spec": "Hardened Steel",
+      "nozzle_size_mm": "0.4",
+      "slicer_bed_type": "",
+      "visual_style": "nozzle_hardened",
+      "accent_color": "#64748B",
+      "status": "active",
+      "installed_slot": "x2d:right",
+      "notes": "Matched right dual-extruder"
+    },
+    {
+      "kind": "nozzle",
+      "printer_id": "x2d",
+      "name": "0.2mm Stainless",
+      "brand": "Bambu Lab",
+      "spec": "Stainless Steel",
+      "nozzle_size_mm": "0.2",
+      "slicer_bed_type": "",
+      "visual_style": "nozzle_stainless",
+      "accent_color": "#CBD5E1",
+      "status": "active",
+      "installed_slot": "",
+      "notes": "Fine text & keycaps"
+    },
+    {
+      "kind": "nozzle",
+      "printer_id": "x2d",
+      "name": "0.6mm High Flow",
+      "brand": "Bambu Lab",
+      "spec": "Hardened Steel",
+      "nozzle_size_mm": "0.6",
+      "slicer_bed_type": "",
+      "visual_style": "nozzle_highflow",
+      "accent_color": "#475569",
+      "status": "active",
+      "installed_slot": "",
+      "notes": "High-flow PA6-CF / PETG-CF"
+    },
+    {
+      "kind": "nozzle",
+      "printer_id": "x2d",
+      "name": "0.8mm Hardened",
+      "brand": "Bambu Lab",
+      "spec": "Hardened Steel",
+      "nozzle_size_mm": "0.8",
+      "slicer_bed_type": "",
+      "visual_style": "nozzle_hardened",
+      "accent_color": "#334155",
+      "status": "active",
+      "installed_slot": "",
+      "notes": "Fast structural prototypes"
+    },
+    {
+      "kind": "plate",
+      "printer_id": "ender_s1_plus",
+      "name": "Ender Textured PEI",
+      "brand": "Creality",
+      "spec": "310\u00d7315 mm",
+      "nozzle_size_mm": "",
+      "slicer_bed_type": "textured_pei_plate",
+      "visual_style": "ender_pei",
+      "accent_color": "#CA8A04",
+      "status": "active",
+      "installed_slot": "ender_s1_plus:plate",
+      "notes": "Magnetic spring steel"
+    },
+    {
+      "kind": "nozzle",
+      "printer_id": "ender_s1_plus",
+      "name": "0.4mm Brass Volcano",
+      "brand": "Creality",
+      "spec": "Brass",
+      "nozzle_size_mm": "0.4",
+      "slicer_bed_type": "",
+      "visual_style": "nozzle_brass",
+      "accent_color": "#EAB308",
+      "status": "active",
+      "installed_slot": "ender_s1_plus:nozzle",
+      "notes": "PLA / PETG utility printing"
+    }
+  ],
+  "x2d_jobs": [
+    {
+      "name": "Twisted Planter",
+      "minutes": 212,
+      "grams": 118,
+      "spools": [
+        2
+      ],
+      "model": "Twisted Planter",
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Household"
+    },
+    {
+      "name": "Spiral Vase",
+      "minutes": 164,
+      "grams": 74,
+      "spools": [
+        4
+      ],
+      "model": "Spiral Vase",
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Gift"
+    },
+    {
+      "name": "Turbine Impeller",
+      "minutes": 196,
+      "grams": 92,
+      "spools": [
+        3,
+        6
+      ],
+      "model": "Turbine Impeller",
+      "plate": "Smooth PEI / High Temp",
+      "left_nozzle": "0.6mm High Flow",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Engineering, Prototype"
+    },
+    {
+      "name": "Planetary Gear Set",
+      "minutes": 188,
+      "grams": 87,
+      "spools": [
+        5,
+        12
+      ],
+      "model": "Planetary Gear Set",
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Engineering"
+    },
+    {
+      "name": "Gridfinity Bin 2x2",
+      "minutes": 96,
+      "grams": 52,
+      "spools": [
+        1
+      ],
+      "model": "Gridfinity Bin 2x2",
+      "plate": "CryoGrip Pro Glacier",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "Desk Lamp Shade",
+      "minutes": 305,
+      "grams": 141,
+      "spools": [
+        12
+      ],
+      "model": "Desk Lamp Shade",
+      "plate": "CryoGrip Pro Glacier",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Household"
+    },
+    {
+      "name": "Voron Stealthburner Shroud",
+      "minutes": 198,
+      "grams": 94,
+      "spools": [
+        7
+      ],
+      "model": null,
+      "plate": "Engineering Plate",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Engineering"
+    },
+    {
+      "name": "Camera Gimbal Mount",
+      "minutes": 112,
+      "grams": 46,
+      "spools": [
+        3,
+        18
+      ],
+      "model": null,
+      "plate": "Smooth PEI / High Temp",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Prototype, Engineering"
+    },
+    {
+      "name": "Drill Battery Wall Dock",
+      "minutes": 244,
+      "grams": 152,
+      "spools": [
+        5
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.6mm High Flow",
+      "right_nozzle": "",
+      "tags": "Workshop, Functional"
+    },
+    {
+      "name": "AMS Desiccant Pod x4",
+      "minutes": 136,
+      "grams": 78,
+      "spools": [
+        8
+      ],
+      "model": null,
+      "plate": "Smooth PEI / High Temp",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Functional"
+    },
+    {
+      "name": "Cable Chain x24",
+      "minutes": 168,
+      "grams": 83,
+      "spools": [
+        17
+      ],
+      "model": null,
+      "plate": "Smooth PEI / High Temp",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "CNC Dust Shoe",
+      "minutes": 268,
+      "grams": 174,
+      "spools": [
+        15
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.6mm High Flow",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "TPU Shock Foot x4",
+      "minutes": 76,
+      "grams": 39,
+      "spools": [
+        10
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Functional"
+    },
+    {
+      "name": "Solder Fume Extractor",
+      "minutes": 318,
+      "grams": 186,
+      "spools": [
+        14,
+        1
+      ],
+      "model": null,
+      "plate": "Engineering Plate",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Workshop, Engineering"
+    },
+    {
+      "name": "Router Edge Guide",
+      "minutes": 154,
+      "grams": 88,
+      "spools": [
+        20
+      ],
+      "model": null,
+      "plate": "Engineering Plate",
+      "left_nozzle": "0.6mm High Flow",
+      "right_nozzle": "",
+      "tags": "Engineering"
+    },
+    {
+      "name": "Caliper Wall Holder",
+      "minutes": 68,
+      "grams": 34,
+      "spools": [
+        1
+      ],
+      "model": null,
+      "plate": "CryoGrip Pro Glacier",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "MagSafe Desk Stand",
+      "minutes": 142,
+      "grams": 76,
+      "spools": [
+        1,
+        12
+      ],
+      "model": null,
+      "plate": "CryoGrip Pro Glacier",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Functional"
+    },
+    {
+      "name": "Drybox PTFE Feedthru x4",
+      "minutes": 54,
+      "grams": 22,
+      "spools": [
+        11
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Functional"
+    },
+    {
+      "name": "Headphone Stand",
+      "minutes": 341,
+      "grams": 168,
+      "spools": [
+        1,
+        2
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Household"
+    },
+    {
+      "name": "Drawer Organizer",
+      "minutes": 228,
+      "grams": 124,
+      "spools": [
+        9
+      ],
+      "model": null,
+      "plate": "CryoGrip Pro Glacier",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Household"
+    },
+    {
+      "name": "Hex Shelf Bracket",
+      "minutes": 174,
+      "grams": 96,
+      "spools": [
+        8
+      ],
+      "model": null,
+      "plate": "Smooth PEI / High Temp",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Functional"
+    },
+    {
+      "name": "Keycap Set (18u)",
+      "minutes": 84,
+      "grams": 21,
+      "spools": [
+        16,
+        12
+      ],
+      "model": null,
+      "plate": "CryoGrip Pro Glacier",
+      "left_nozzle": "0.2mm Stainless",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Gift"
+    },
+    {
+      "name": "Tool Holder Rail",
+      "minutes": 256,
+      "grams": 133,
+      "spools": [
+        5
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.6mm High Flow",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "Watering Globe",
+      "minutes": 92,
+      "grams": 40,
+      "spools": [
+        11
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Gift"
+    },
+    {
+      "name": "Succulent Pot",
+      "minutes": 127,
+      "grams": 66,
+      "spools": [
+        19
+      ],
+      "model": null,
+      "plate": "Bambu Textured PEI",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "",
+      "tags": "Household"
+    },
+    {
+      "name": "Bearing Fidget",
+      "minutes": 58,
+      "grams": 24,
+      "spools": [
+        12,
+        1
+      ],
+      "model": null,
+      "plate": "CryoGrip Pro Glacier",
+      "left_nozzle": "0.4mm Hardened #1",
+      "right_nozzle": "0.4mm Hardened #2",
+      "tags": "Prototype"
+    }
+  ],
+  "ender_jobs": [
+    {
+      "name": "Gridfinity Baseplate 4x4",
+      "minutes": 268,
+      "grams": 143,
+      "spools": [
+        6
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "Monitor Riser Foot x4",
+      "minutes": 312,
+      "grams": 178,
+      "spools": [
+        6
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Functional"
+    },
+    {
+      "name": "Shop Vac Adapter 63mm",
+      "minutes": 194,
+      "grams": 92,
+      "spools": [
+        9
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "Spool Rack Arm",
+      "minutes": 287,
+      "grams": 151,
+      "spools": [
+        6
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Workshop"
+    },
+    {
+      "name": "Workshop Parts Tray",
+      "minutes": 216,
+      "grams": 122,
+      "spools": [
+        13
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Functional"
+    },
+    {
+      "name": "Plant Drip Tray",
+      "minutes": 233,
+      "grams": 129,
+      "spools": [
+        19
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Household"
+    },
+    {
+      "name": "LED Light Bar Clip x6",
+      "minutes": 74,
+      "grams": 32,
+      "spools": [
+        16
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Functional"
+    },
+    {
+      "name": "Clamp Handle",
+      "minutes": 88,
+      "grams": 41,
+      "spools": [
+        6
+      ],
+      "model": null,
+      "plate": "Ender Textured PEI",
+      "left_nozzle": "0.4mm Brass Volcano",
+      "right_nozzle": "",
+      "tags": "Prototype"
+    }
+  ],
+  "queue": [
+    {
+      "name": "Turbine Impeller",
+      "spool_id": 3,
+      "printer_id": "x2d",
+      "priority": "High",
+      "est_grams": 92,
+      "est_duration": "3h 16m",
+      "nozzle": "0.6mm",
+      "notes": "Dry PA6-CF 8h @ 80\u00b0C first",
+      "status": "queued"
+    },
+    {
+      "name": "Voron Stealthburner Shroud",
+      "spool_id": 7,
+      "printer_id": "x2d",
+      "priority": "High",
+      "est_grams": 94,
+      "est_duration": "3h 18m",
+      "nozzle": "0.4mm",
+      "notes": "Use Engineering Plate + glue",
+      "status": "queued"
+    },
+    {
+      "name": "Drill Battery Wall Dock",
+      "spool_id": 5,
+      "printer_id": "x2d",
+      "priority": "Normal",
+      "est_grams": 152,
+      "est_duration": "4h 4m",
+      "nozzle": "0.6mm",
+      "notes": "5 walls, 25% gyroid",
+      "status": "queued"
+    },
+    {
+      "name": "TPU Shock Foot x4",
+      "spool_id": 10,
+      "printer_id": "x2d",
+      "priority": "Normal",
+      "est_grams": 39,
+      "est_duration": "1h 16m",
+      "nozzle": "0.4mm",
+      "notes": "External spool only (TPU)",
+      "status": "queued"
+    },
+    {
+      "name": "AMS Desiccant Pod x4",
+      "spool_id": 8,
+      "printer_id": "x2d",
+      "priority": "Normal",
+      "est_grams": 78,
+      "est_duration": "2h 16m",
+      "nozzle": "0.4mm",
+      "notes": "Needs ASA Galaxy Black",
+      "status": "queued"
+    },
+    {
+      "name": "Spool Rack Arm",
+      "spool_id": 6,
+      "printer_id": "ender_s1_plus",
+      "priority": "Normal",
+      "est_grams": 151,
+      "est_duration": "4h 47m",
+      "nozzle": "0.4mm",
+      "notes": "Print two for wall rack",
+      "status": "queued"
+    },
+    {
+      "name": "Shop Vac Adapter 63mm",
+      "spool_id": 9,
+      "printer_id": "ender_s1_plus",
+      "priority": "Low",
+      "est_grams": 92,
+      "est_duration": "3h 14m",
+      "nozzle": "0.4mm",
+      "notes": "Check snug hose fit",
+      "status": "queued"
+    }
+  ]
+}

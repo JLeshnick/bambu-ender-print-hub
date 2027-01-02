@@ -730,7 +730,9 @@ export function buildSpoolDetailHtml(spool, lastPrintIdx, hass) {
   const usedG = Math.max(0, Math.round((initG - remG) * 10) / 10);
   const perG = (spool.price != null && initG > 0) ? (spool.price / initG) : null;
   const spent = perG != null ? (usedG * perG) : null;
-  const lastUsedStr = spool.last_used ? fmtDateTime(spool.last_used, false) : "Never";
+  const lpTs = Number(lastPrint?.end_ms || lastPrint?.start_ms || 0);
+  const lastUsedVal = spool.last_used || (lpTs > 0 ? lpTs : null);
+  const lastUsedStr = lastUsedVal ? fmtDateTime(lastUsedVal, false) : "Never";
   const tempParts = [];
   if (spool.extruder_temp) tempParts.push(`${spool.extruder_temp}°C noz`);
   if (spool.bed_temp) tempParts.push(`${spool.bed_temp}°C bed`);
