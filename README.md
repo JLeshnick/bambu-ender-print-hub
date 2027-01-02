@@ -7,6 +7,11 @@ Watch every print, know every spool, and keep the whole history, on a Raspberry 
 
 [**Set it up**](docs/SETUP.md) &nbsp;·&nbsp; [See the features](#a-look-around) &nbsp;·&nbsp; [Will it work with my printer?](#will-it-work-with-my-printer)
 
+[![CI](https://github.com/JLeshnick/bambu-ender-print-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/JLeshnick/bambu-ender-print-hub/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-14533a?style=flat)](LICENSE)
+![Raspberry Pi 4 / 5](https://img.shields.io/badge/Raspberry%20Pi-4%20%2F%205-0f1b33?style=flat)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-custom%20dashboard-2b3f7a?style=flat)
+
 <img src="docs/images/showcase/hero.webp" width="100%" alt="The dashboard on a laptop showing the Bambu view and spool shelf, with the Ender view on a phone">
 
 </div>
@@ -28,6 +33,8 @@ The model in the chamber is **your actual print**, drawn from its G-code and gro
 <br clear="right">
 
 <img src="docs/images/showcase/ender.webp" width="100%" alt="Ender view with a print in progress, temperatures and controls">
+
+<sub>The full Ender view on desktop, with live temperatures, layer progress and one-tap controls.</sub>
 
 ### Light or dark
 
@@ -80,10 +87,12 @@ The whole thing works on your phone, through the free Home Assistant app.
 
 - **Discord alerts** when a print pauses, fails or a spool runs low
 - **A `.3mf` library** that links your project files to the prints you made from them
-- **Automatic nightly backups**, on the Pi or to the cloud
+- **Automatic nightly backups**, on the Pi or to the cloud ([setup & recovery](docs/BACKUPS.md))
 - **Private:** it runs in your house. Bambu Handy keeps working too
 
-<sub>Real screens from the app, filled with sample prints. The printer pictures are original drawings.</sub>
+[**Set it up →**](docs/SETUP.md)
+
+<sub>Real screens from the app, filled with sample prints. The printer pictures are original drawings; the Pi enclosure image is illustrative.</sub>
 
 ## Will it work with my printer?
 
@@ -99,11 +108,15 @@ This started as one person's home setup, so you may need to do some troubleshoot
 
 ## Set it up
 
+<img align="right" src="docs/images/showcase/pi-cutaway.webp" width="42%" alt="A Raspberry Pi in a sleek matte black and brushed aluminum case with a cutaway view">
+
 You need a Raspberry Pi 4 or 5 (4 GB), a 64 GB SD card, a free GitHub account, and an evening. An Ender must already be running Klipper.
 
 ### [→ Follow the illustrated setup guide](docs/SETUP.md)
 
 No Linux experience needed: every command is there to copy. An automated test follows the same main steps on a clean Linux machine, for a Bambu, an Ender, and both.
+
+<br clear="right">
 
 ## How it fits together
 
@@ -157,7 +170,8 @@ This is meant for a trusted home network. **Don't forward any of these ports to 
 | SpoolmanSync | 3000 | AMS tray sync (Bambu only) |
 | Syncthing | 8384 | Shared `.3mf` folder (optional) |
 
-## Development
+<details>
+<summary><b>Development</b></summary>
 
 ```bash
 pip install -r requirements-dev.txt
@@ -168,6 +182,8 @@ make dev      # offline dashboard at http://127.0.0.1:8765/dev/harness.html
 To refresh the pictures in this README, run the **README screenshots** workflow, then `python3 dev/showcase/frame.py` on its download.
 
 Add `?printers=ender` or `?printers=bambu` to preview a single-printer install. [AGENTS.md](AGENTS.md) has the technical notes.
+
+</details>
 
 ## License
 
