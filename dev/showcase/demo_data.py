@@ -122,13 +122,6 @@ def seed_hardware():
         ids[name] = cur.lastrowid
     db.commit()
     db.close()
-
-    # Keep Spoolman's last_used timestamp in sync with seeded print history so tooltips never say "Never"
-    for sid, end_dt in spool_last_used.items():
-        try:
-            api("PATCH", f"spool/{sid}", {"last_used": end_dt.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")})
-        except (urllib.error.URLError, OSError) as exc:
-            print("spool last_used", sid, exc)
     print(f"Seeded {len(ids)} hardware items")
     return ids
 
