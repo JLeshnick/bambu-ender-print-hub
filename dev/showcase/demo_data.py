@@ -407,16 +407,26 @@ def seed_prints(prefix, hw_ids):
                (pid, "Planetary Gear Set", at1.isoformat(), (at1 + dt.timedelta(minutes=6)).isoformat(), 360, 38, 34, 90, "Swapped filament", "resumed"))
     if "print_events" in tables:
         ev_at = start + dt.timedelta(minutes=71)
-        db.execute("INSERT INTO print_events (print_id, run_key, printer_id, event_type, at, summary, detail_json) VALUES (?,?,?,?,?,?,?)",
-                   (pid, "", "x2d", "ams_auto_refill", ev_at.isoformat(), "AMS auto-refill T1→T3", json.dumps({"from_slot": "tray_1", "to_slot": "tray_3"})))
+        db.execute(
+            """INSERT INTO print_events
+               (print_id, event_type, event_at, progress_pct, layer, from_slot, to_slot, from_spool_id, to_spool_id, hms_code, summary, details_json, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (pid, "ams_auto_refill", ev_at.isoformat(), 38.0, 34, "tray_1", "tray_3", 1, 3, "",
+             "AMS auto-refill T1→T3", json.dumps({"from_slot": "tray_1", "to_slot": "tray_3"}), ev_at.isoformat()),
+        )
     tp_pid, tp_start, _tp_sids, _tp_end = latest["Twisted Planter"]
     if "print_events" in tables:
-        for mins, kind, sum_txt, det in (
-            (54, "ams_auto_refill", "AMS auto-refill T2→T4", {"from_slot": "tray_2", "to_slot": "tray_4"}),
-            (61, "hms_error", "HMS 0700-2000-0002-0001", {"hms": "0700200000020001"}),
+        for mins, kind, pct, lyr, f_sl, t_sl, f_sp, t_sp, hms, sum_txt, det in (
+            (54, "ams_auto_refill", 26.0, 70, "tray_2", "tray_4", 2, 4, "", "AMS auto-refill T2→T4", {"from_slot": "tray_2", "to_slot": "tray_4"}),
+            (61, "hms_error", 29.0, 78, "", "", None, None, "0700200000020001", "HMS 0700-2000-0002-0001", {"hms": "0700200000020001"}),
         ):
-            db.execute("INSERT INTO print_events (print_id, run_key, printer_id, event_type, at, summary, detail_json) VALUES (?,?,?,?,?,?,?)",
-                       (tp_pid, "", "x2d", kind, (tp_start + dt.timedelta(minutes=mins)).isoformat(), sum_txt, json.dumps(det)))
+            ts_iso = (tp_start + dt.timedelta(minutes=mins)).isoformat()
+            db.execute(
+                """INSERT INTO print_events
+                   (print_id, event_type, event_at, progress_pct, layer, from_slot, to_slot, from_spool_id, to_spool_id, hms_code, summary, details_json, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (tp_pid, kind, ts_iso, pct, lyr, f_sl, t_sl, f_sp, t_sp, hms, sum_txt, json.dumps(det), ts_iso),
+            )
     db.commit()
     db.close()
 
