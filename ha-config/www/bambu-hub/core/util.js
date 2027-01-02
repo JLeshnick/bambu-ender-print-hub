@@ -181,8 +181,8 @@ export function renderAlertBannerHtml(alerts, light = false) {
 }
 export const RAINBOW_PALETTE = ["#EC4899", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6"];
 export const DEFAULT_TAG_PRESETS = [
-  { name: "Gummi", color: "#C084FC" },
-  { name: "Peanut", color: "#FDBA74" },
+  { name: "Functional", color: "#C084FC" },
+  { name: "Workshop", color: "#FDBA74" },
 ];
 export const TAG_FALLBACK_COLORS = ["#C084FC", "#FDBA74", "#38BDF8", "#34D399", "#F472B6"];
 
