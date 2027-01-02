@@ -20,35 +20,24 @@ import urllib.request
 import zipfile
 from zoneinfo import ZoneInfo
 
+HERE = pathlib.Path(__file__).resolve().parent
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 if (pathlib.Path.home() / "3dprint-stack").is_dir():
     ROOT = pathlib.Path.home() / "3dprint-stack"
-TZ = ZoneInfo("America/New_York")
+CONFIG = json.loads((HERE / "demo_config.json").read_text(encoding="utf-8"))
+TZ = ZoneInfo(CONFIG.get("timezone", "America/New_York"))
 SPOOLMAN = "http://127.0.0.1:7912/api/v1"
-rnd = random.Random(11)
+rnd = random.Random(int(CONFIG.get("seed", 11)))
+LIVE = CONFIG.get("live_print", {})
 
-# id, vendor, name, material, colour(s), remaining g, price, where it is loaded, density, hotend C, bed C
+# Load editable spools, hardware, jobs, and queue straight from demo_config.json
 SPOOLS = [
-    (1, "Bambu Lab", "Matte Charcoal", "PLA", "334155", 742, 19.99, "ams_1_tray_1", 1.32, 220, 55),
-    (2, "Polymaker", "PolyTerra Arctic Teal", "PLA", "2DD4BF", 581, 17.99, "ams_1_tray_2", 1.31, 215, 55),
-    (3, "Polymaker", "Carbon Fiber Nylon", "PA6-CF", "2E3440", 488, 69.99, "ams_1_tray_3", 1.17, 290, 80),
-    (4, "Bambu Lab", "Silk Aurora", "PLA", "EC4899,8B5CF6,38BDF8", 428, 24.99, "ams_1_tray_4", 1.24, 225, 55),
-    (5, "Polymaker", "Arctic Grey", "PETG-CF", "64748B", 655, 34.99, "externalspool2_external_spool", 1.29, 255, 75),
-    (6, "eSUN", "Signal Orange", "PLA+", "F58A34", 517, 18.50, "ender", 1.24, 215, 60),
-    (7, "Bambu Lab", "Polycarbonate Blend", "PC-CF", "1E293B", 812, 74.99, "", 1.20, 295, 100),
-    (8, "Prusament", "Galaxy Black", "ASA", "2E303A", 690, 34.99, "", 1.07, 260, 100),
-    (9, "Overture", "Matte Forest", "PLA", "15803D", 614, 16.99, "", 1.31, 220, 55),
-    (10, "Bambu Lab", "95A HF Signal Blue", "TPU", "2563EB", 884, 34.99, "", 1.21, 230, 35),
-    (11, "Polymaker", "Translucent Red", "PETG", "DC2626", 838, 21.99, "", 1.27, 245, 75),
-    (12, "Bambu Lab", "Basic Jade White", "PLA", "E8EDF2", 913, 19.99, "", 1.24, 220, 55),
-    (13, "Prusament", "Galaxy Black", "PETG", "3F3F5A", 118, 29.99, "", 1.27, 250, 80),
-    (14, "Polymaker", "PolyLite Aero White", "ASA", "CBD5E1", 960, 29.99, "", 1.07, 260, 100),
-    (15, "Bambu Lab", "Lava Grey", "PLA-CF", "4B5563", 392, 31.99, "", 1.29, 225, 55),
-    (16, "Sunlu", "Lemon Yellow", "PLA+", "FACC15", 286, 13.99, "", 1.24, 215, 55),
-    (17, "Bambu Lab", "Silver", "ABS", "94A3B8", 725, 22.99, "", 1.05, 265, 95),
-    (18, "Bambu Lab", "For PLA/PETG", "SUPPORT", "F1F5F9", 460, 34.99, "", 1.26, 220, 55),
-    (19, "Hatchbox", "Wood Walnut", "PLA", "92623A", 447, 24.99, "", 1.15, 210, 55),
-    (20, "Siraya Tech", "Glass-Reinforced", "PAHT-CF", "18181B", 145, 79.99, "", 1.18, 295, 90),
+    (
+        s["id"], s["vendor"], s["name"], s["material"], s["color"],
+        s["remaining_g"], s["price"], s["slot"], s["density"],
+        s["extruder_temp_c"], s["bed_temp_c"],
+    )
+    for s in CONFIG["spools"]
 ]
 BY_ID = {s[0]: s for s in SPOOLS}
 
@@ -61,20 +50,12 @@ def fmt_filament(sid):
 
 # Build plates & nozzles for Hardware Inventory (SQLite v12) — replaces starter defaults so there are zero duplicates
 HARDWARE = [
-    # X2D plates
-    ("plate", "x2d", "Bambu Textured PEI", "Bambu Lab", "256×256 mm", "", "textured_pei_plate", "bambu_textured_pei", "#D9A441", "active", "x2d:plate", "Default workhorse plate"),
-    ("plate", "x2d", "Smooth PEI / High Temp", "Bambu Lab", "256×256 mm", "", "high_temp_plate", "bambu_smooth_pei", "#334155", "active", "", "Used for PA6-CF & PC-CF"),
-    ("plate", "x2d", "CryoGrip Pro Glacier", "BIQU", "256×256 mm", "", "cool_plate", "biqu_glacier", "#3B7FA8", "active", "", "Low-temp PLA & PETG grip"),
-    ("plate", "x2d", "Engineering Plate", "Bambu Lab", "256×256 mm", "", "engineering_plate", "bambu_engineering", "#64748B", "active", "", "Glue stick for nylon/PC"),
-    # X2D nozzles
-    ("nozzle", "x2d", "0.4mm Hardened #1", "Bambu Lab", "Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B", "active", "x2d:left", "Primary CF/GF left nozzle"),
-    ("nozzle", "x2d", "0.4mm Hardened #2", "Bambu Lab", "Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B", "active", "x2d:right", "Matched right dual-extruder"),
-    ("nozzle", "x2d", "0.2mm Stainless", "Bambu Lab", "Stainless Steel", "0.2", "", "nozzle_stainless", "#CBD5E1", "active", "", "Fine text & keycaps"),
-    ("nozzle", "x2d", "0.6mm High Flow", "Bambu Lab", "Hardened Steel", "0.6", "", "nozzle_highflow", "#475569", "active", "", "High-flow PA6-CF / PETG-CF"),
-    ("nozzle", "x2d", "0.8mm Hardened", "Bambu Lab", "Hardened Steel", "0.8", "", "nozzle_hardened", "#334155", "active", "", "Fast structural prototypes"),
-    # Ender S1+ hardware
-    ("plate", "ender_s1_plus", "Ender Textured PEI", "Creality", "310×315 mm", "", "textured_pei_plate", "ender_pei", "#CA8A04", "active", "ender_s1_plus:plate", "Magnetic spring steel"),
-    ("nozzle", "ender_s1_plus", "0.4mm Brass Volcano", "Creality", "Brass", "0.4", "", "nozzle_brass", "#EAB308", "active", "ender_s1_plus:nozzle", "PLA / PETG utility printing"),
+    (
+        h["kind"], h["printer_id"], h["name"], h["brand"], h["spec"],
+        h["nozzle_size_mm"], h["slicer_bed_type"], h["visual_style"],
+        h["accent_color"], h["status"], h["installed_slot"], h["notes"],
+    )
+    for h in CONFIG["hardware"]
 ]
 
 
@@ -141,6 +122,13 @@ def seed_hardware():
         ids[name] = cur.lastrowid
     db.commit()
     db.close()
+
+    # Keep Spoolman's last_used timestamp in sync with seeded print history so tooltips never say "Never"
+    for sid, end_dt in spool_last_used.items():
+        try:
+            api("PATCH", f"spool/{sid}", {"last_used": end_dt.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")})
+        except (urllib.error.URLError, OSError) as exc:
+            print("spool last_used", sid, exc)
     print(f"Seeded {len(ids)} hardware items")
     return ids
 
@@ -397,43 +385,19 @@ def cover(name, colors, path):
 
 # --- print history ---------------------------------------------------------------------------
 
-JOBS = [  # name, minutes, grams, spools, model for 3D viewer, plate name, left nozzle, right nozzle, tag
-    ("Twisted Planter", 212, 118, (2,), "Twisted Planter", "Bambu Textured PEI", "0.4mm Hardened #1", "", "Household"),
-    ("Spiral Vase", 164, 74, (4,), "Spiral Vase", "Bambu Textured PEI", "0.4mm Hardened #1", "", "Gift"),
-    ("Turbine Impeller", 196, 92, (3, 6), "Turbine Impeller", "Smooth PEI / High Temp", "0.6mm High Flow", "0.4mm Hardened #2", "Engineering, Prototype"),
-    ("Planetary Gear Set", 188, 87, (5, 12), "Planetary Gear Set", "Bambu Textured PEI", "0.4mm Hardened #1", "0.4mm Hardened #2", "Engineering"),
-    ("Gridfinity Bin 2x2", 96, 52, (1,), "Gridfinity Bin 2x2", "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Workshop"),
-    ("Desk Lamp Shade", 305, 141, (12,), "Desk Lamp Shade", "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Household"),
-    ("Voron Stealthburner Shroud", 198, 94, (7,), None, "Engineering Plate", "0.4mm Hardened #1", "", "Engineering"),
-    ("Camera Gimbal Mount", 112, 46, (3, 18), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "0.4mm Hardened #2", "Prototype, Engineering"),
-    ("Drill Battery Wall Dock", 244, 152, (5,), None, "Bambu Textured PEI", "0.6mm High Flow", "", "Workshop, Functional"),
-    ("AMS Desiccant Pod x4", 136, 78, (8,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "", "Functional"),
-    ("Cable Chain x24", 168, 83, (17,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "", "Workshop"),
-    ("CNC Dust Shoe", 268, 174, (15,), None, "Bambu Textured PEI", "0.6mm High Flow", "", "Workshop"),
-    ("TPU Shock Foot x4", 76, 39, (10,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Functional"),
-    ("Solder Fume Extractor", 318, 186, (14, 1), None, "Engineering Plate", "0.4mm Hardened #1", "0.4mm Hardened #2", "Workshop, Engineering"),
-    ("Router Edge Guide", 154, 88, (20,), None, "Engineering Plate", "0.6mm High Flow", "", "Engineering"),
-    ("Caliper Wall Holder", 68, 34, (1,), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Workshop"),
-    ("MagSafe Desk Stand", 142, 76, (1, 12), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "0.4mm Hardened #2", "Functional"),
-    ("Drybox PTFE Feedthru x4", 54, 22, (11,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Functional"),
-    ("Headphone Stand", 341, 168, (1, 2), None, "Bambu Textured PEI", "0.4mm Hardened #1", "0.4mm Hardened #2", "Household"),
-    ("Drawer Organizer", 228, 124, (9,), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Household"),
-    ("Hex Shelf Bracket", 174, 96, (8,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "", "Functional"),
-    ("Keycap Set (18u)", 84, 21, (16, 12), None, "CryoGrip Pro Glacier", "0.2mm Stainless", "0.4mm Hardened #2", "Gift"),
-    ("Tool Holder Rail", 256, 133, (5,), None, "Bambu Textured PEI", "0.6mm High Flow", "", "Workshop"),
-    ("Watering Globe", 92, 40, (11,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Gift"),
-    ("Succulent Pot", 127, 66, (19,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Household"),
-    ("Bearing Fidget", 58, 24, (12, 1), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "0.4mm Hardened #2", "Prototype"),
+JOBS = [
+    (
+        j["name"], j["minutes"], j["grams"], tuple(j["spools"]), j["model"],
+        j["plate"], j["left_nozzle"], j["right_nozzle"], j["tags"],
+    )
+    for j in CONFIG["x2d_jobs"]
 ]
 ENDER_JOBS = [
-    ("Gridfinity Baseplate 4x4", 268, 143, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Workshop"),
-    ("Monitor Riser Foot x4", 312, 178, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Functional"),
-    ("Shop Vac Adapter 63mm", 194, 92, (9,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Workshop"),
-    ("Spool Rack Arm", 287, 151, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Workshop"),
-    ("Workshop Parts Tray", 216, 122, (13,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Functional"),
-    ("Plant Drip Tray", 233, 129, (19,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Household"),
-    ("LED Light Bar Clip x6", 74, 32, (16,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Functional"),
-    ("Clamp Handle", 88, 41, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Prototype"),
+    (
+        j["name"], j["minutes"], j["grams"], tuple(j["spools"]), j["model"],
+        j["plate"], j["left_nozzle"], j["right_nozzle"], j["tags"],
+    )
+    for j in CONFIG["ender_jobs"]
 ]
 SLICER = """layer_height = 0.2
 wall_loops = 4
@@ -490,8 +454,12 @@ def seed_prints(prefix, hw_ids):
     db = sqlite3.connect(ROOT / "files/db/prints.db")
     cols = {r[1] for r in db.execute("PRAGMA table_info(prints)")}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    spans, latest = [], {}
+    spans, latest, spool_last_used = [], {}, {}
     for start, end, printer, (name, _m, grams, sids, model, plate_nm, l_noz, r_noz, job_tag), status, done in build_history():
+        for sid in sids:
+            prev_ts = spool_last_used.get(sid)
+            if prev_ts is None or end > prev_ts:
+                spool_last_used[sid] = end
         g = round(grams * done * rnd.uniform(0.97, 1.03), 1)
         shares = [1.0] if len(sids) == 1 else [0.70, 0.30]
         cost = sum(g * sh * BY_ID[s][6] / 1000 for s, sh in zip(sids, shares))
@@ -550,6 +518,13 @@ def seed_prints(prefix, hw_ids):
     db.commit()
     db.close()
 
+    # Keep Spoolman's last_used timestamp in sync with seeded print history so tooltips never say "Never"
+    for sid, end_dt in spool_last_used.items():
+        try:
+            api("PATCH", f"spool/{sid}", {"last_used": end_dt.astimezone(dt.timezone.utc).isoformat().replace("+00:00", "Z")})
+        except (urllib.error.URLError, OSError) as exc:
+            print("spool last_used", sid, exc)
+
     for model, (pid, start, sids, _end) in latest.items():
         cols_hex = [BY_ID[s][4].split(",")[0] for s in sids]
         blob, _ = sliced_3mf(model, cols_hex)
@@ -574,20 +549,19 @@ def seed_files(featured):
     state_dir = ROOT / "files/state"
     state_dir.mkdir(parents=True, exist_ok=True)
     items = []
-    for i, (name, sid, printer, prio, g, d, noz, note, status) in enumerate([
-        ("Turbine Impeller", 3, "x2d", "High", 92, "3h 16m", "0.6mm", "Dry PA6-CF 8h @ 80°C first", "queued"),
-        ("Voron Stealthburner Shroud", 7, "x2d", "High", 94, "3h 18m", "0.4mm", "Use Engineering Plate + glue", "queued"),
-        ("Drill Battery Wall Dock", 5, "x2d", "Normal", 152, "4h 4m", "0.6mm", "5 walls, 25% gyroid", "queued"),
-        ("TPU Shock Foot x4", 10, "x2d", "Normal", 39, "1h 16m", "0.4mm", "External spool only (TPU)", "queued"),
-        ("AMS Desiccant Pod x4", 8, "x2d", "Normal", 78, "2h 16m", "0.4mm", "Needs ASA Galaxy Black", "queued"),
-        ("Spool Rack Arm", 6, "ender_s1_plus", "Normal", 151, "4h 47m", "0.4mm", "Print two for wall rack", "queued"),
-        ("Shop Vac Adapter 63mm", 9, "ender_s1_plus", "Low", 92, "3h 14m", "0.4mm", "Check snug hose fit", "queued"),
-    ]):
+    for i, q in enumerate(CONFIG["queue"]):
+        sid = q["spool_id"]
         s = BY_ID[sid]
-        items.append({"id": f"demo-{i}", "printer_id": printer, "name": name, "priority": prio, "status": status, "material": s[3],
-                      "filament": fmt_filament(sid), "color": "#" + s[4].split(",")[0], "spool_id": sid, "nozzle": noz, "est_grams": g,
-                      "est_duration": d, "notes": note, "cover_url": f"/local/snapshots/covers/{featured[name]}.png" if name in featured else "",
-                      "source_print_id": None, "created_ms": (now - 3600 * (i + 2)) * 1000})
+        name = q["name"]
+        items.append({
+            "id": f"demo-{i}", "printer_id": q["printer_id"], "name": name,
+            "priority": q["priority"], "status": q.get("status", "queued"), "material": s[3],
+            "filament": fmt_filament(sid), "color": "#" + s[4].split(",")[0], "spool_id": sid,
+            "nozzle": q["nozzle"], "est_grams": q["est_grams"], "est_duration": q["est_duration"],
+            "notes": q.get("notes", ""),
+            "cover_url": f"/local/snapshots/covers/{featured[name]}.png" if name in featured else "",
+            "source_print_id": None, "created_ms": (now - 3600 * (i + 2)) * 1000,
+        })
     q_json = json.dumps({"items": items, "updated_ms": now * 1000})
     (www / "print_queue.json").write_text(q_json)
     (state_dir / "print_queue.json").write_text(q_json)
@@ -627,10 +601,10 @@ def entity_states(prefix, mode):
 
     out = {
         p + "print_status": ("running" if live else "idle", {}), p + "current_stage": ("printing" if live else "idle", {}),
-        p + "task_name": ("Twisted Planter", {}), p + "gcode_filename": ("", {}), p + "print_type": ("cloud" if live else "idle", {}),
-        p + "print_progress": ("68" if live else "0", pct), p + "current_layer": ("163" if live else "0", {}), p + "total_layer_count": ("240", {}),
-        p + "remaining_time": ("1.13" if live else "0", {"unit_of_measurement": "h"}), p + "start_time": ((now - dt.timedelta(minutes=144)).isoformat(), {}),
-        p + "print_weight": ("118", {"unit_of_measurement": "g", "Tray 2": "118"}), p + "active_nozzle": ("left", {}), p + "active_tray": tray(2),
+        p + "task_name": (LIVE.get("x2d_name", "Twisted Planter"), {}), p + "gcode_filename": ("", {}), p + "print_type": ("cloud" if live else "idle", {}),
+        p + "print_progress": (str(LIVE.get("x2d_progress_pct", 68)) if live else "0", pct), p + "current_layer": (str(LIVE.get("x2d_layer", 163)) if live else "0", {}), p + "total_layer_count": (str(LIVE.get("x2d_total_layers", 240)), {}),
+        p + "remaining_time": (str(LIVE.get("x2d_remaining_h", 1.13)) if live else "0", {"unit_of_measurement": "h"}), p + "start_time": ((now - dt.timedelta(minutes=144)).isoformat(), {}),
+        p + "print_weight": (str(LIVE.get("x2d_weight_g", 118)), {"unit_of_measurement": "g", "Tray 2": str(LIVE.get("x2d_weight_g", 118))}), p + "active_nozzle": ("left", {}), p + "active_tray": tray(int(LIVE.get("x2d_spool_id", 2))),
         p + "speed_profile": ("standard", {}), p + "print_bed_type": ("textured_pei_plate", {}), p + "airduct_mode": ("cooling", {}),
         p + "left_nozzle_temperature": ("428" if live else "78", deg), p + "left_nozzle_target_temperature": ("428" if live else "0", deg),
         p + "right_nozzle_temperature": ("102" if live else "77", deg), p + "right_nozzle_target_temperature": ("0", deg),
@@ -647,14 +621,14 @@ def entity_states(prefix, mode):
         f"light.{prefix}_chamber_light": ("on" if live else "off", {}), f"switch.{prefix}_camera": ("on", {}),
         f"camera.{prefix}_camera": ("streaming" if live else "idle", {"entity_picture": f"/api/camera_proxy/camera.{prefix}_camera"}),
         e + "current_print_state": ("printing" if live else "standby", {}), e + "printer_state": ("ready", {}), e + "printer_message": ("Printer is ready", {}),
-        e + "progress": ("54" if live else "0", pct), e + "filename": ("Gridfinity Baseplate 4x4.gcode" if live else "", {}),
-        e + "current_layer": ("61" if live else "0", {}), e + "total_layer": ("113", {}), e + "print_time_left": ("2.05", {"unit_of_measurement": "h"}),
-        e + "slicer_print_time_left_estimate": ("2.05", {"unit_of_measurement": "h"}), e + "print_duration": ("144", {"unit_of_measurement": "min"}),
+        e + "progress": (str(LIVE.get("ender_progress_pct", 54)) if live else "0", pct), e + "filename": (LIVE.get("ender_filename", "Gridfinity Baseplate 4x4.gcode") if live else "", {}),
+        e + "current_layer": (str(LIVE.get("ender_layer", 61)) if live else "0", {}), e + "total_layer": (str(LIVE.get("ender_total_layers", 113)), {}), e + "print_time_left": (str(LIVE.get("ender_remaining_h", 2.05)), {"unit_of_measurement": "h"}),
+        e + "slicer_print_time_left_estimate": (str(LIVE.get("ender_remaining_h", 2.05)), {"unit_of_measurement": "h"}), e + "print_duration": ("144", {"unit_of_measurement": "min"}),
         e + "extruder_temperature": ("419" if live else "77", deg), e + "bed_temperature": ("140" if live else "76", deg),
         "number.ender_s1_plus_extruder_target": ("419" if live else "0", deg), "number.ender_s1_plus_bed_target": ("140" if live else "0", deg),
         e + "toolhead_position_x": ("151", {}), e + "toolhead_position_y": ("148", {}), e + "toolhead_position_z": ("12.2", {}),
         e + "mcu_load": ("4", pct), e + "memory_used": ("39", pct), e + "fan_speed": ("100" if live else "0", pct), e + "hotend_fan": ("100" if live else "0", pct),
-        e + "spool_id": ("6", {}), "binary_sensor.ender_s1_plus_e0_sensor": ("on", {}),
+        e + "spool_id": (str(LIVE.get("ender_spool_id", 6)), {}), "binary_sensor.ender_s1_plus_e0_sensor": ("on", {}),
     }
     for i in range(1, 5):
         out[f"{p}ams_1_tray_{i}"] = tray(i)

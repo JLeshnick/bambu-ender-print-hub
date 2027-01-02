@@ -4,6 +4,11 @@ name: README screenshots
 # Download the "showcase" artifact, then run dev/showcase/frame.py on it.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Optional regex to recapture only matching shots (e.g. custom-dropdown|custom-tooltip)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -25,6 +30,8 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.66.1
           npx playwright install --with-deps chromium
       - run: bash dev/showcase/run.sh
+        env:
+          ONLY: ${{ inputs.only }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:
