@@ -29,30 +29,37 @@ rnd = random.Random(11)
 
 # id, vendor, name, material, colour(s), remaining g, price, where it is loaded, density, hotend C, bed C
 SPOOLS = [
-    (1, "Bambu Lab", "PLA Matte Charcoal", "PLA", "334155", 742, 19.99, "ams_1_tray_1", 1.32, 220, 55),
+    (1, "Bambu Lab", "Matte Charcoal", "PLA", "334155", 742, 19.99, "ams_1_tray_1", 1.32, 220, 55),
     (2, "Polymaker", "PolyTerra Arctic Teal", "PLA", "2DD4BF", 581, 17.99, "ams_1_tray_2", 1.31, 215, 55),
-    (3, "Polymaker", "PA6-CF Carbon Fiber Nylon", "PA6-CF", "27272A", 488, 69.99, "ams_1_tray_3", 1.17, 290, 80),
-    (4, "Bambu Lab", "PLA Silk Aurora", "PLA", "EC4899,8B5CF6,38BDF8", 428, 24.99, "ams_1_tray_4", 1.24, 225, 55),
-    (5, "Polymaker", "PETG-CF Arctic Grey", "PETG-CF", "64748B", 655, 34.99, "externalspool2_external_spool", 1.29, 255, 75),
-    (6, "eSUN", "PLA+ Signal Orange", "PLA", "F58A34", 517, 18.50, "ender", 1.24, 215, 60),
-    (7, "Bambu Lab", "PC-CF Polycarbonate", "PC-CF", "1E293B", 812, 74.99, "", 1.20, 295, 100),
-    (8, "Prusament", "ASA Galaxy Black", "ASA", "2E303A", 690, 34.99, "", 1.07, 260, 100),
-    (9, "Overture", "PLA Matte Forest", "PLA", "15803D", 614, 16.99, "", 1.31, 220, 55),
-    (10, "Bambu Lab", "TPU 95A HF Signal Blue", "TPU", "2563EB", 884, 34.99, "", 1.21, 230, 35),
-    (11, "Polymaker", "PETG Translucent Red", "PETG", "DC2626", 838, 21.99, "", 1.27, 245, 75),
-    (12, "Bambu Lab", "PLA Basic Jade White", "PLA", "E8EDF2", 913, 19.99, "", 1.24, 220, 55),
-    (13, "Prusament", "PETG Galaxy Black", "PETG", "3F3F5A", 118, 29.99, "", 1.27, 250, 80),
-    (14, "Polymaker", "PolyLite ASA Aero White", "ASA", "CBD5E1", 960, 29.99, "", 1.07, 260, 100),
-    (15, "Bambu Lab", "PLA-CF Lava Grey", "PLA-CF", "4B5563", 392, 31.99, "", 1.29, 225, 55),
-    (16, "Sunlu", "PLA+ Lemon Yellow", "PLA", "FACC15", 286, 13.99, "", 1.24, 215, 55),
-    (17, "Bambu Lab", "ABS Silver", "ABS", "94A3B8", 725, 22.99, "", 1.05, 265, 95),
-    (18, "Bambu Lab", "Support for PLA/PETG", "SUPPORT", "F1F5F9", 460, 34.99, "", 1.26, 220, 55),
-    (19, "Hatchbox", "PLA Wood Walnut", "PLA", "92623A", 447, 24.99, "", 1.15, 210, 55),
-    (20, "Siraya Tech", "PAHT-CF Glass-Reinforced", "PAHT-CF", "18181B", 145, 79.99, "", 1.18, 295, 90),
+    (3, "Polymaker", "Carbon Fiber Nylon", "PA6-CF", "2E3440", 488, 69.99, "ams_1_tray_3", 1.17, 290, 80),
+    (4, "Bambu Lab", "Silk Aurora", "PLA", "EC4899,8B5CF6,38BDF8", 428, 24.99, "ams_1_tray_4", 1.24, 225, 55),
+    (5, "Polymaker", "Arctic Grey", "PETG-CF", "64748B", 655, 34.99, "externalspool2_external_spool", 1.29, 255, 75),
+    (6, "eSUN", "Signal Orange", "PLA+", "F58A34", 517, 18.50, "ender", 1.24, 215, 60),
+    (7, "Bambu Lab", "Polycarbonate Blend", "PC-CF", "1E293B", 812, 74.99, "", 1.20, 295, 100),
+    (8, "Prusament", "Galaxy Black", "ASA", "2E303A", 690, 34.99, "", 1.07, 260, 100),
+    (9, "Overture", "Matte Forest", "PLA", "15803D", 614, 16.99, "", 1.31, 220, 55),
+    (10, "Bambu Lab", "95A HF Signal Blue", "TPU", "2563EB", 884, 34.99, "", 1.21, 230, 35),
+    (11, "Polymaker", "Translucent Red", "PETG", "DC2626", 838, 21.99, "", 1.27, 245, 75),
+    (12, "Bambu Lab", "Basic Jade White", "PLA", "E8EDF2", 913, 19.99, "", 1.24, 220, 55),
+    (13, "Prusament", "Galaxy Black", "PETG", "3F3F5A", 118, 29.99, "", 1.27, 250, 80),
+    (14, "Polymaker", "PolyLite Aero White", "ASA", "CBD5E1", 960, 29.99, "", 1.07, 260, 100),
+    (15, "Bambu Lab", "Lava Grey", "PLA-CF", "4B5563", 392, 31.99, "", 1.29, 225, 55),
+    (16, "Sunlu", "Lemon Yellow", "PLA+", "FACC15", 286, 13.99, "", 1.24, 215, 55),
+    (17, "Bambu Lab", "Silver", "ABS", "94A3B8", 725, 22.99, "", 1.05, 265, 95),
+    (18, "Bambu Lab", "For PLA/PETG", "SUPPORT", "F1F5F9", 460, 34.99, "", 1.26, 220, 55),
+    (19, "Hatchbox", "Wood Walnut", "PLA", "92623A", 447, 24.99, "", 1.15, 210, 55),
+    (20, "Siraya Tech", "Glass-Reinforced", "PAHT-CF", "18181B", 145, 79.99, "", 1.18, 295, 90),
 ]
 BY_ID = {s[0]: s for s in SPOOLS}
 
-# Build plates & nozzles for Hardware Inventory (SQLite v12)
+
+def fmt_filament(sid):
+    """Match ha-config/spool_format.py: 'Brand Material - Color/Name'."""
+    _id, vendor, name, mat = BY_ID[sid][:4]
+    return f"{vendor} {mat} - {name}"
+
+
+# Build plates & nozzles for Hardware Inventory (SQLite v12) — replaces starter defaults so there are zero duplicates
 HARDWARE = [
     # X2D plates
     ("plate", "x2d", "Bambu Textured PEI", "Bambu Lab", "256×256 mm", "", "textured_pei_plate", "bambu_textured_pei", "#D9A441", "active", "x2d:plate", "Default workhorse plate"),
@@ -117,6 +124,8 @@ def seed_hardware():
     if "hardware_items" not in tables:
         db.close()
         return {}
+    # Replace v11 migration starter items so the showcase has zero duplicate rows
+    db.execute("DELETE FROM hardware_items")
     now = dt.datetime.now(TZ)
     ids = {}
     for i, (kind, pid, name, brand, spec, sz, bed_type, style, color, status, slot, note) in enumerate(HARDWARE, 1):
@@ -138,100 +147,216 @@ def seed_hardware():
 
 # --- 3D models -------------------------------------------------------------------------------
 
-def lobed(base, amp, lobes, twist, belly):
-    def radius(a, t):
-        swell = 1 + belly * math.sin(math.pi * min(1, t * 1.05))
-        return base * swell * (1 + amp * math.cos(lobes * (a + twist * t)))
-    return radius
+def _circle_pts(cx, cy, r, steps=48):
+    return [(cx + r * math.cos(2 * math.pi * k / steps), cy + r * math.sin(2 * math.pi * k / steps)) for k in range(steps + 1)]
 
 
-def rounded_square(size):
-    def radius(a, t):
-        c, s = abs(math.cos(a)), abs(math.sin(a))
-        return size / (c ** 8 + s ** 8) ** (1 / 8)
-    return radius
+def _gear_pts(cx, cy, r_base, teeth, tooth_amp=0.10, steps=None, phase=0.0):
+    n = steps or max(72, teeth * 14)
+    return [
+        (cx + r_base * (1 + tooth_amp * math.tanh(5.5 * math.sin(teeth * (a + phase)))) * math.cos(a),
+         cy + r_base * (1 + tooth_amp * math.tanh(5.5 * math.sin(teeth * (a + phase)))) * math.sin(a))
+        for a in (2 * math.pi * k / n for k in range(n + 1))
+    ]
 
 
-def gear(base, teeth):
-    def radius(a, t):
-        return base * (1 + 0.075 * math.tanh(6 * math.sin(teeth * a)))
-    return radius
-
-
-def louvered_housing(w, d):
-    def radius(a, t):
-        c, s = abs(math.cos(a)), abs(math.sin(a))
-        box = min(w / max(c, 1e-4), d / max(s, 1e-4))
-        rib = 1 + 0.04 * math.sin(t * math.pi * 16)
-        return min(box, 68) * rib
-    return radius
-
-
-# shape, height mm, layer height
-MODELS = {
-    "Twisted Planter": (lobed(44, 0.11, 8, 1.8, 0.24), 108, 0.4),
-    "Spiral Vase": (lobed(34, 0.16, 5, 2.6, 0.34), 152, 0.5),
-    "Gridfinity Bin 2x2": (rounded_square(41.5), 42, 0.28),
-    "Planetary Gear Set": (gear(46, 22), 18, 0.2),
-    "Desk Lamp Shade": (lobed(58, 0.05, 12, 0.9, -0.30), 118, 0.5),
-    "Enclosure Vent Louver": (louvered_housing(56, 40), 34, 0.28),
-}
-
-
-def slices(name):
-    """Yield (z, [(feature, points)]) for each layer."""
-    radius, height, lh = MODELS[name]
+def _impeller_slices():
+    """Complex dual-material centrifugal turbine impeller:
+    mounting flange with 6 bolt holes, chamfered hub + keyway bore,
+    11 swept curved helical blades, tapered outer shroud, and contrasting collar lip.
+    """
+    height, lh = 58.0, 0.50
     count = int(height / lh)
-    step = 160 if "Gear" not in name else 440
+    n_blades = 11
     for i in range(count):
-        t, z = i / count, (i + 1) * lh
+        t = i / count
+        z = (i + 1) * lh
         paths = []
-        solid = i < 4 or ("Gear" in name and i >= count - 4)
-        for inset, feature in ((0.9, "Inner wall"), (0.0, "Outer wall")):
-            paths.append((feature, [(128 + (radius(a, t) - inset) * math.cos(a), 128 + (radius(a, t) - inset) * math.sin(a))
-                                    for a in (2 * math.pi * k / step for k in range(step + 1))]))
-        if "Gear" in name:
-            paths.append(("Inner wall", [(128 + 15 * math.cos(a), 128 + 15 * math.sin(a)) for a in (2 * math.pi * k / 60 for k in range(61))]))
-        if solid or ("Gear" in name and i % 2 == 0):
-            gap = 0.9 if solid else 4.0
-            hole = 15.5 if "Gear" in name else 0
-            pts, y = [], -90.0
-            while y < 90:
-                xs = [x for x in (v * 0.8 for v in range(-115, 116))
-                      if hole < math.hypot(x, y) < radius(math.atan2(y, x), t) - 1.4]
-                if xs:
-                    runs, run = [], [xs[0]]
-                    for a, b in zip(xs, xs[1:]):
-                        if b - a > 1:
-                            runs.append(run)
-                            run = []
-                        run.append(b)
-                    runs.append(run)
-                    for r in runs:
-                        pts.append([(128 + r[0], 128 + y), (128 + r[-1], 128 + y)])
-                y += gap
-            for seg in pts:
-                paths.append(("Bottom surface" if i < 4 else ("Top surface" if solid else "Sparse infill"), seg))
+        if z <= 5.5:
+            # Lower mounting flange with 6 bolt-hole cutouts + accent rim
+            t_idx = 1 if (1.5 <= z <= 3.5) else 0
+            paths.append(("Outer wall", _circle_pts(128, 128, 64, 96), t_idx))
+            paths.append(("Inner wall", _circle_pts(128, 128, 62.6, 84), 0))
+            paths.append(("Inner wall", _circle_pts(128, 128, 12, 36), 0))
+            for b in range(6):
+                ba = 2 * math.pi * b / 6
+                bx, by = 128 + 53.5 * math.cos(ba), 128 + 53.5 * math.sin(ba)
+                paths.append(("Inner wall", _circle_pts(bx, by, 4.4, 18), 0))
+            if i < 2 or i >= int(4.5 / lh):
+                for rr in range(18, 60, 4):
+                    paths.append(("Bottom surface" if i < 2 else "Top surface", _circle_pts(128, 128, rr, 60), 0))
+        elif z <= 43.0:
+            bt = (z - 5.5) / 37.5
+            # Central chamfered hub tapering gracefully upward
+            r_hub = 27.0 - 10.5 * (bt ** 0.85)
+            paths.append(("Outer wall", _circle_pts(128, 128, r_hub, 56), 0))
+            paths.append(("Inner wall", _circle_pts(128, 128, r_hub - 1.2, 48), 0))
+            # Shaft bore with rectangular keyway
+            bore = []
+            for k in range(37):
+                a = 2 * math.pi * k / 36
+                rb = 11.4 if abs(a - math.pi * 0.5) < 0.24 else 9.0
+                bore.append((128 + rb * math.cos(a), 128 + rb * math.sin(a)))
+            paths.append(("Inner wall", bore, 0))
+            # 11 swept curved helical impeller blades
+            r_tip = 58.0 - 14.0 * max(0.0, bt - 0.35) ** 1.15
+            twist_z = bt * 0.62
+            for b in range(n_blades):
+                a0 = 2 * math.pi * b / n_blades + twist_z
+                fwd, rev = [], []
+                for s in range(10):
+                    u = s / 9.0
+                    rr = (r_hub - 0.6) + (r_tip - r_hub + 0.6) * u
+                    aa = a0 + 0.92 * (u ** 1.22)
+                    half_w = (2.1 - 0.7 * u) / max(rr, 10.0)
+                    fwd.append((128 + rr * math.cos(aa + half_w), 128 + rr * math.sin(aa + half_w)))
+                    rev.append((128 + rr * math.cos(aa - half_w), 128 + rr * math.sin(aa - half_w)))
+                blade = fwd + list(reversed(rev)) + [fwd[0]]
+                t_idx = 1 if (35.0 <= z <= 38.5) else 0
+                paths.append(("Outer wall", blade, t_idx))
+            # Tapered outer shroud ring framing the blades
+            if z >= 14.0:
+                sh_t = (z - 14.0) / 29.0
+                r_sh = 59.5 - 15.0 * (sh_t ** 1.1)
+                t_sh = 1 if (z >= 40.5) else 0
+                paths.append(("Outer wall", _circle_pts(128, 128, r_sh, 84), t_sh))
+                paths.append(("Inner wall", _circle_pts(128, 128, r_sh - 2.2, 72), 0))
+        else:
+            # Contrasting upper inlet shroud collar lip (T1)
+            ct = (z - 43.0) / 15.0
+            r_out = 44.5 - 6.0 * math.sin(ct * math.pi * 0.55)
+            r_in = 34.0 - 4.0 * math.sin(ct * math.pi * 0.5)
+            paths.append(("Outer wall", _circle_pts(128, 128, r_out, 72), 1))
+            paths.append(("Inner wall", _circle_pts(128, 128, r_out - 1.5, 60), 1))
+            paths.append(("Inner wall", _circle_pts(128, 128, r_in, 56), 1))
+            if i % 2 == 0 or i >= count - 2:
+                paths.append(("Top surface", _circle_pts(128, 128, (r_out + r_in) * 0.5, 56), 1))
         yield z, paths
 
 
+def _planetary_slices():
+    """True multi-gear planetary gearbox: outer ring gear, 3 planet gears, contrasting sun gear."""
+    height, lh = 22.0, 0.30
+    count = int(height / lh)
+    for i in range(count):
+        z = (i + 1) * lh
+        paths = []
+        # Outer ring housing with inward teeth
+        paths.append(("Outer wall", _circle_pts(128, 128, 59.0, 84), 0))
+        ring_in = _gear_pts(128, 128, 49.5, 36, tooth_amp=-0.052, steps=216)
+        paths.append(("Inner wall", ring_in, 0))
+        if i < 3 or i >= count - 3:
+            paths.append(("Top surface", _circle_pts(128, 128, 55.0, 72), 0))
+        # Central sun gear (contrasting T1 filament)
+        sun = _gear_pts(128, 128, 14.5, 12, tooth_amp=0.125, steps=96, phase=z * 0.015)
+        paths.append(("Outer wall", sun, 1))
+        paths.append(("Inner wall", _circle_pts(128, 128, 6.0, 12), 1))
+        # 3 orbiting planet gears
+        for p_idx in range(3):
+            pa = 2 * math.pi * p_idx / 3 + z * 0.008
+            px, py = 128 + 31.8 * math.cos(pa), 128 + 31.8 * math.sin(pa)
+            pl = _gear_pts(px, py, 14.2, 12, tooth_amp=0.125, steps=96, phase=-z * 0.015)
+            paths.append(("Outer wall", pl, 0))
+            paths.append(("Inner wall", _circle_pts(px, py, 5.2, 20), 0))
+            # Spokes / bearing boss
+            if i >= count - 3 or i < 3:
+                paths.append(("Top surface", _circle_pts(px, py, 9.8, 28), 0))
+        yield z, paths
+
+
+def _planter_slices():
+    """Twisted ribbed modern planter with double wall + visible internal gyroid-style wave ribs."""
+    height, lh = 108.0, 0.45
+    count = int(height / lh)
+    lobes, twist = 8, 1.85
+    def r_outer(a, t):
+        swell = 1 + 0.24 * math.sin(math.pi * min(1, t * 1.05))
+        return 44.0 * swell * (1 + 0.11 * math.cos(lobes * (a + twist * t)))
+    for i in range(count):
+        t, z = i / count, (i + 1) * lh
+        paths = []
+        outer = [(128 + r_outer(a, t) * math.cos(a), 128 + r_outer(a, t) * math.sin(a)) for a in (2 * math.pi * k / 112 for k in range(113))]
+        inner = [(128 + (r_outer(a, t) * 0.72) * math.cos(a), 128 + (r_outer(a, t) * 0.72) * math.sin(a)) for a in (2 * math.pi * k / 80 for k in range(81))]
+        paths.append(("Outer wall", outer, 0))
+        paths.append(("Inner wall", inner, 0))
+        if i < 4:
+            for frac in (0.25, 0.45, 0.62):
+                paths.append(("Bottom surface", [(128 + (r_outer(a, t) * frac) * math.cos(a), 128 + (r_outer(a, t) * frac) * math.sin(a)) for a in (2 * math.pi * k / 48 for k in range(49))], 0))
+        else:
+            # Zig-zag wavy internal infill truss between inner and outer wall (matches chamber cam gyroid feel!)
+            ribs = 32
+            pts = []
+            for k in range(ribs * 2 + 1):
+                a = 2 * math.pi * k / (ribs * 2)
+                wob = 0.08 * math.sin(z * 0.6 + k * 0.9)
+                frac = (0.74 if k % 2 == 0 else 0.96) + wob
+                frac = max(0.73, min(0.98, frac))
+                rr = r_outer(a, t) * frac
+                pts.append((128 + rr * math.cos(a), 128 + rr * math.sin(a)))
+            paths.append(("Sparse infill", pts, 0))
+        yield z, paths
+
+
+def _simple_slices(base, amp, lobes, twist, belly, height, lh, step=120):
+    count = int(height / lh)
+    def rad(a, t):
+        swell = 1 + belly * math.sin(math.pi * min(1, t * 1.05))
+        return base * swell * (1 + amp * math.cos(lobes * (a + twist * t)))
+    for i in range(count):
+        t, z = i / count, (i + 1) * lh
+        paths = []
+        for inset, feat in ((0.9, "Inner wall"), (0.0, "Outer wall")):
+            paths.append((feat, [(128 + (rad(a, t) - inset) * math.cos(a), 128 + (rad(a, t) - inset) * math.sin(a))
+                                 for a in (2 * math.pi * k / step for k in range(step + 1))], 0))
+        yield z, paths
+
+
+def _gridfinity_slices():
+    height, lh = 42.0, 0.35
+    count = int(height / lh)
+    def rad(a, _t):
+        c, s = abs(math.cos(a)), abs(math.sin(a))
+        return 41.5 / (c ** 8 + s ** 8) ** (1 / 8)
+    for i in range(count):
+        z = (i + 1) * lh
+        paths = []
+        for inset, feat in ((1.0, "Inner wall"), (0.0, "Outer wall")):
+            paths.append((feat, [(128 + (rad(a, 0) - inset) * math.cos(a), 128 + (rad(a, 0) - inset) * math.sin(a))
+                                 for a in (2 * math.pi * k / 96 for k in range(97))], 0))
+        yield z, paths
+
+
+MODELS = {
+    "Twisted Planter": (_planter_slices, 108, 0.45),
+    "Spiral Vase": (lambda: _simple_slices(34, 0.16, 5, 2.6, 0.34, 152, 0.5), 152, 0.5),
+    "Gridfinity Bin 2x2": (_gridfinity_slices, 42, 0.35),
+    "Planetary Gear Set": (_planetary_slices, 22, 0.30),
+    "Desk Lamp Shade": (lambda: _simple_slices(58, 0.05, 12, 0.9, -0.30, 118, 0.5), 118, 0.5),
+    "Turbine Impeller": (_impeller_slices, 58, 0.50),
+}
+
+
 def gcode(name, colors):
-    lh = MODELS[name][2]
+    _, _, lh = MODELS[name]
     pal = colors if isinstance(colors, (list, tuple)) else [colors]
     out = [f"; filament_colour = {';'.join('#' + c for c in pal)}", f"; layer_height = {lh}", "; line_width = 0.42", "G90", "M83"]
-    for idx, (z, paths) in enumerate(slices(name)):
+    last_t = None
+    count = 0
+    for z, paths in MODELS[name][0]():
+        count += 1
         out += ["; CHANGE_LAYER", f"G1 Z{z:.2f} F600"]
-        if len(pal) > 1:
-            t_idx = 1 if idx % 6 in (4, 5) else 0
-            out.append(f"T{t_idx}")
-        last = None
-        for feature, pts in paths:
-            if feature != last:
+        last_feat = None
+        for feature, pts, t_req in paths:
+            t_idx = min(t_req, len(pal) - 1)
+            if len(pal) > 1 and t_idx != last_t:
+                out.append(f"T{t_idx}")
+                last_t = t_idx
+            if feature != last_feat:
                 out.append(f"; FEATURE: {feature}")
-                last = feature
+                last_feat = feature
             out.append(f"G0 X{pts[0][0]:.2f} Y{pts[0][1]:.2f}")
             out += [f"G1 X{x:.2f} Y{y:.2f} E0.04" for x, y in pts[1:]]
-    return "\n".join(out) + "\n", int(MODELS[name][1] / lh)
+    return "\n".join(out) + "\n", count
 
 
 def sliced_3mf(name, colors):
@@ -244,73 +369,72 @@ def sliced_3mf(name, colors):
     return buf.getvalue(), layers
 
 
-def cover(name, color, path):
-    """Small shaded picture of the model for the print log."""
+def cover(name, colors, path):
+    """Small shaded isometric preview of the model for the print log."""
     from PIL import Image, ImageDraw
 
     im = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    base = tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
+    pal = [tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in (colors if isinstance(colors, (list, tuple)) else [colors])]
     height = MODELS[name][1]
-    scale = 880 / max(height + 62, 130)
-    cy = 512 + (height * 0.86 * scale) / 2 - 10
-    for z, paths in slices(name):
-        for feature, pts in paths:
-            if feature == "Inner wall":
+    scale = 820 / max(height + 70, 145)
+    cy = 512 + (height * 0.80 * scale) / 2 + 12
+    for z, paths in MODELS[name][0]():
+        for feature, pts, t_req in paths:
+            if feature == "Inner wall" and name not in ("Turbine Impeller", "Planetary Gear Set"):
                 continue
+            base = pal[min(t_req, len(pal) - 1)]
             for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
                 nx, ny = (y1 - y0), -(x1 - x0)
                 ln = math.hypot(nx, ny) or 1
-                lit = 0.62 + 0.38 * max(-1, min(1, (nx * -0.55 + ny * -0.8) / ln))
-                if feature != "Outer wall":
-                    lit = 0.95
-                p = [(512 + (x - 128) * scale, cy - (z * 0.86 + (y - 128) * 0.42) * scale) for x, y in ((x0, y0), (x1, y1))]
-                if feature == "Outer wall" and (y0 + y1) / 2 > 128 + 8 and z < height - 1.2:
-                    continue
-                d.line(p, fill=tuple(min(255, int(c * lit + 22)) for c in base) + (255,), width=6)
+                lit = 0.65 + 0.35 * max(-1, min(1, (nx * -0.55 + ny * -0.8) / ln))
+                if feature not in ("Outer wall",):
+                    lit = 0.90
+                p = [(512 + (x - 128) * scale, cy - (z * 0.88 + (y - 128) * 0.44) * scale) for x, y in ((x0, y0), (x1, y1))]
+                d.line(p, fill=tuple(min(255, int(c * lit + 20)) for c in base) + (255,), width=5)
     path.parent.mkdir(parents=True, exist_ok=True)
     im.resize((512, 512), Image.LANCZOS).save(path)
 
 
 # --- print history ---------------------------------------------------------------------------
 
-JOBS = [  # name, minutes, grams, spools, model for 3D viewer, plate name, left nozzle, right nozzle
-    ("Twisted Planter", 212, 118, (2,), "Twisted Planter", "Bambu Textured PEI", "0.4mm Hardened #1", ""),
-    ("Spiral Vase", 164, 74, (4,), "Spiral Vase", "Bambu Textured PEI", "0.4mm Hardened #1", ""),
-    ("Gridfinity Bin 2x2", 96, 52, (1,), "Gridfinity Bin 2x2", "CryoGrip Pro Glacier", "0.4mm Hardened #1", ""),
-    ("Planetary Gear Set", 188, 87, (5, 12), "Planetary Gear Set", "Bambu Textured PEI", "0.4mm Hardened #1", "0.4mm Hardened #2"),
-    ("Enclosure Vent Louver", 146, 68, (3,), "Enclosure Vent Louver", "Smooth PEI / High Temp", "0.6mm High Flow", ""),
-    ("Desk Lamp Shade", 305, 141, (12,), "Desk Lamp Shade", "CryoGrip Pro Glacier", "0.4mm Hardened #1", ""),
-    ("Voron Stealthburner Shroud", 198, 94, (7,), None, "Engineering Plate", "0.4mm Hardened #1", ""),
-    ("Camera Gimbal Mount", 112, 46, (3, 18), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "0.4mm Hardened #2"),
-    ("Drill Battery Wall Dock", 244, 152, (5,), None, "Bambu Textured PEI", "0.6mm High Flow", ""),
-    ("AMS Desiccant Pod x4", 136, 78, (8,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", ""),
-    ("Cable Chain x24", 168, 83, (17,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", ""),
-    ("CNC Dust Shoe", 268, 174, (15,), None, "Bambu Textured PEI", "0.6mm High Flow", ""),
-    ("TPU Shock Foot x4", 76, 39, (10,), None, "Bambu Textured PEI", "0.4mm Hardened #1", ""),
-    ("Solder Fume Extractor", 318, 186, (14, 1), None, "Engineering Plate", "0.4mm Hardened #1", "0.4mm Hardened #2"),
-    ("Router Edge Guide", 154, 88, (20,), None, "Engineering Plate", "0.6mm High Flow", ""),
-    ("Caliper Wall Holder", 68, 34, (1,), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", ""),
-    ("MagSafe Desk Stand", 142, 76, (1, 12), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "0.4mm Hardened #2"),
-    ("Drybox PTFE Feedthru x4", 54, 22, (11,), None, "Bambu Textured PEI", "0.4mm Hardened #1", ""),
-    ("Headphone Stand", 341, 168, (1, 2), None, "Bambu Textured PEI", "0.4mm Hardened #1", "0.4mm Hardened #2"),
-    ("Drawer Organizer", 228, 124, (9,), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", ""),
-    ("Hex Shelf Bracket", 174, 96, (8,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", ""),
-    ("Keycap Set (18u)", 84, 21, (16, 12), None, "CryoGrip Pro Glacier", "0.2mm Stainless", "0.4mm Hardened #2"),
-    ("Tool Holder Rail", 256, 133, (5,), None, "Bambu Textured PEI", "0.6mm High Flow", ""),
-    ("Watering Globe", 92, 40, (11,), None, "Bambu Textured PEI", "0.4mm Hardened #1", ""),
-    ("Succulent Pot", 127, 66, (19,), None, "Bambu Textured PEI", "0.4mm Hardened #1", ""),
-    ("Bearing Fidget", 58, 24, (12, 1), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "0.4mm Hardened #2"),
+JOBS = [  # name, minutes, grams, spools, model for 3D viewer, plate name, left nozzle, right nozzle, tag
+    ("Twisted Planter", 212, 118, (2,), "Twisted Planter", "Bambu Textured PEI", "0.4mm Hardened #1", "", "Household"),
+    ("Spiral Vase", 164, 74, (4,), "Spiral Vase", "Bambu Textured PEI", "0.4mm Hardened #1", "", "Gift"),
+    ("Turbine Impeller", 196, 92, (3, 6), "Turbine Impeller", "Smooth PEI / High Temp", "0.6mm High Flow", "0.4mm Hardened #2", "Engineering, Prototype"),
+    ("Planetary Gear Set", 188, 87, (5, 12), "Planetary Gear Set", "Bambu Textured PEI", "0.4mm Hardened #1", "0.4mm Hardened #2", "Engineering"),
+    ("Gridfinity Bin 2x2", 96, 52, (1,), "Gridfinity Bin 2x2", "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Workshop"),
+    ("Desk Lamp Shade", 305, 141, (12,), "Desk Lamp Shade", "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Household"),
+    ("Voron Stealthburner Shroud", 198, 94, (7,), None, "Engineering Plate", "0.4mm Hardened #1", "", "Engineering"),
+    ("Camera Gimbal Mount", 112, 46, (3, 18), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "0.4mm Hardened #2", "Prototype, Engineering"),
+    ("Drill Battery Wall Dock", 244, 152, (5,), None, "Bambu Textured PEI", "0.6mm High Flow", "", "Workshop, Functional"),
+    ("AMS Desiccant Pod x4", 136, 78, (8,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "", "Functional"),
+    ("Cable Chain x24", 168, 83, (17,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "", "Workshop"),
+    ("CNC Dust Shoe", 268, 174, (15,), None, "Bambu Textured PEI", "0.6mm High Flow", "", "Workshop"),
+    ("TPU Shock Foot x4", 76, 39, (10,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Functional"),
+    ("Solder Fume Extractor", 318, 186, (14, 1), None, "Engineering Plate", "0.4mm Hardened #1", "0.4mm Hardened #2", "Workshop, Engineering"),
+    ("Router Edge Guide", 154, 88, (20,), None, "Engineering Plate", "0.6mm High Flow", "", "Engineering"),
+    ("Caliper Wall Holder", 68, 34, (1,), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Workshop"),
+    ("MagSafe Desk Stand", 142, 76, (1, 12), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "0.4mm Hardened #2", "Functional"),
+    ("Drybox PTFE Feedthru x4", 54, 22, (11,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Functional"),
+    ("Headphone Stand", 341, 168, (1, 2), None, "Bambu Textured PEI", "0.4mm Hardened #1", "0.4mm Hardened #2", "Household"),
+    ("Drawer Organizer", 228, 124, (9,), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "", "Household"),
+    ("Hex Shelf Bracket", 174, 96, (8,), None, "Smooth PEI / High Temp", "0.4mm Hardened #1", "", "Functional"),
+    ("Keycap Set (18u)", 84, 21, (16, 12), None, "CryoGrip Pro Glacier", "0.2mm Stainless", "0.4mm Hardened #2", "Gift"),
+    ("Tool Holder Rail", 256, 133, (5,), None, "Bambu Textured PEI", "0.6mm High Flow", "", "Workshop"),
+    ("Watering Globe", 92, 40, (11,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Gift"),
+    ("Succulent Pot", 127, 66, (19,), None, "Bambu Textured PEI", "0.4mm Hardened #1", "", "Household"),
+    ("Bearing Fidget", 58, 24, (12, 1), None, "CryoGrip Pro Glacier", "0.4mm Hardened #1", "0.4mm Hardened #2", "Prototype"),
 ]
 ENDER_JOBS = [
-    ("Gridfinity Baseplate 4x4", 268, 143, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
-    ("Monitor Riser Foot x4", 312, 178, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
-    ("Shop Vac Adapter 63mm", 194, 92, (9,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
-    ("Spool Rack Arm", 287, 151, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
-    ("Workshop Parts Tray", 216, 122, (13,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
-    ("Plant Drip Tray", 233, 129, (19,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
-    ("LED Light Bar Clip x6", 74, 32, (16,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
-    ("Clamp Handle", 88, 41, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", ""),
+    ("Gridfinity Baseplate 4x4", 268, 143, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Workshop"),
+    ("Monitor Riser Foot x4", 312, 178, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Functional"),
+    ("Shop Vac Adapter 63mm", 194, 92, (9,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Workshop"),
+    ("Spool Rack Arm", 287, 151, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Workshop"),
+    ("Workshop Parts Tray", 216, 122, (13,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Functional"),
+    ("Plant Drip Tray", 233, 129, (19,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Household"),
+    ("LED Light Bar Clip x6", 74, 32, (16,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Functional"),
+    ("Clamp Handle", 88, 41, (6,), None, "Ender Textured PEI", "0.4mm Brass Volcano", "", "Prototype"),
 ]
 SLICER = """layer_height = 0.2
 wall_loops = 4
@@ -367,24 +491,21 @@ def seed_prints(prefix, hw_ids):
     db = sqlite3.connect(ROOT / "files/db/prints.db")
     cols = {r[1] for r in db.execute("PRAGMA table_info(prints)")}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    tags = ["Functional", "Workshop", "Personal", "Engineering", "Gift", ""]
     spans, latest = [], {}
-    for start, end, printer, (name, _m, grams, sids, model, plate_nm, l_noz, r_noz), status, done in build_history():
+    for start, end, printer, (name, _m, grams, sids, model, plate_nm, l_noz, r_noz, job_tag), status, done in build_history():
         g = round(grams * done * rnd.uniform(0.97, 1.03), 1)
         shares = [1.0] if len(sids) == 1 else [0.70, 0.30]
         cost = sum(g * sh * BY_ID[s][6] / 1000 for s, sh in zip(sids, shares))
         left = g if len(sids) == 1 else round(g * 0.70, 1)
         bambu = printer == "x2d"
-        is_eng = any(BY_ID[s][3] in ("PA6-CF", "PC-CF", "PAHT-CF", "ASA", "ABS", "PETG-CF") for s in sids)
-        tag = "Engineering" if (is_eng and rnd.random() < 0.55) else rnd.choice(tags)
         row = {
             "print_name": name, "status": status, "started_at": start.isoformat(timespec="seconds"), "finished_at": end.isoformat(timespec="seconds"),
-            "duration": dur((end - start).total_seconds() / 60), "filament": ", ".join(f"{BY_ID[s][1]} {BY_ID[s][2]}" for s in sids),
+            "duration": dur((end - start).total_seconds() / 60), "filament": ", ".join(fmt_filament(s) for s in sids),
             "filament_id": ",".join(map(str, sids)), "spool_id": ",".join(map(str, sids)), "filament_weight_g": g, "filament_cost": round(cost, 2),
             "bed_type": plate_nm, "left_nozzle": l_noz, "right_nozzle": r_noz if bambu and len(sids) > 1 else "",
             "left_weight_g": left, "right_weight_g": round(g - left, 1),
             "left_k_value": "0.020" if bambu else "", "right_k_value": "0.036" if bambu and len(sids) > 1 else "",
-            "tags": tag, "notes": {"Failed": "Corner lift on brim — cleaned plate & bumped bed +5°", "Cancelled": f"Cancelled at {done:.0%}"}.get(status, ""),
+            "tags": job_tag, "notes": {"Failed": "Corner lift on brim — cleaned plate & bumped bed +5°", "Cancelled": f"Cancelled at {done:.0%}"}.get(status, ""),
             "slicer_settings": SLICER, "raw_telemetry": "{}", "printer_id": printer, "run_key": f"demo:{printer}:{int(start.timestamp())}",
             "created_at": end.isoformat(timespec="seconds"), "updated_at": end.isoformat(timespec="seconds"),
             "plate_id": hw_ids.get(plate_nm),
@@ -395,7 +516,7 @@ def seed_prints(prefix, hw_ids):
         pid = db.execute(f"INSERT INTO prints ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values())).lastrowid
         for i, (s, sh) in enumerate(zip(sids, shares)):
             db.execute("INSERT INTO print_spools (print_id, seq, spool_id, filament_id, filament_name, material, color_hex, extruder, grams) VALUES (?,?,?,?,?,?,?,?,?)",
-                       (pid, i, s, s, f"{BY_ID[s][1]} {BY_ID[s][2]}", BY_ID[s][3], "#" + BY_ID[s][4].split(",")[0], "left" if i == 0 else "right", round(g * sh, 1)))
+                       (pid, i, s, s, fmt_filament(s), BY_ID[s][3], "#" + BY_ID[s][4].split(",")[0], "left" if i == 0 else "right", round(g * sh, 1)))
         spans.append({"id": pid, "printer": printer, "start": start.timestamp() * 1000, "end": end.timestamp() * 1000, "name": name})
         if model and bambu and status == "Success":
             latest[model] = (pid, start, sids, end)
@@ -404,21 +525,21 @@ def seed_prints(prefix, hw_ids):
     pid, start, _sids, _end = latest["Planetary Gear Set"]
     at1 = start + dt.timedelta(minutes=68)
     db.execute("INSERT INTO print_pauses (print_id, task_name, paused_at, resumed_at, paused_s, progress_pct, layer, total_layers, reason, end_reason) VALUES (?,?,?,?,?,?,?,?,?,?)",
-               (pid, "Planetary Gear Set", at1.isoformat(), (at1 + dt.timedelta(minutes=6)).isoformat(), 360, 38, 34, 90, "Swapped filament", "resumed"))
+               (pid, "Planetary Gear Set", at1.isoformat(), (at1 + dt.timedelta(minutes=6)).isoformat(), 360, 38, 28, 73, "Swapped filament", "resumed"))
     if "print_events" in tables:
         ev_at = start + dt.timedelta(minutes=71)
         db.execute(
             """INSERT INTO print_events
                (print_id, event_type, event_at, progress_pct, layer, from_slot, to_slot, from_spool_id, to_spool_id, hms_code, summary, details_json, created_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (pid, "ams_auto_refill", ev_at.isoformat(), 38.0, 34, "tray_1", "tray_3", 1, 3, "",
+            (pid, "ams_auto_refill", ev_at.isoformat(), 38.0, 28, "tray_1", "tray_3", 1, 3, "",
              "AMS auto-refill T1→T3", json.dumps({"from_slot": "tray_1", "to_slot": "tray_3"}), ev_at.isoformat()),
         )
     tp_pid, tp_start, _tp_sids, _tp_end = latest["Twisted Planter"]
     if "print_events" in tables:
         for mins, kind, pct, lyr, f_sl, t_sl, f_sp, t_sp, hms, sum_txt, det in (
-            (54, "ams_auto_refill", 26.0, 70, "tray_2", "tray_4", 2, 4, "", "AMS auto-refill T2→T4", {"from_slot": "tray_2", "to_slot": "tray_4"}),
-            (61, "hms_error", 29.0, 78, "", "", None, None, "0700200000020001", "HMS 0700-2000-0002-0001", {"hms": "0700200000020001"}),
+            (54, "ams_auto_refill", 26.0, 62, "tray_2", "tray_4", 2, 4, "", "AMS auto-refill T2→T4", {"from_slot": "tray_2", "to_slot": "tray_4"}),
+            (61, "hms_error", 29.0, 70, "", "", None, None, "0700200000020001", "HMS 0700-2000-0002-0001", {"hms": "0700200000020001"}),
         ):
             ts_iso = (tp_start + dt.timedelta(minutes=mins)).isoformat()
             db.execute(
@@ -436,8 +557,9 @@ def seed_prints(prefix, hw_ids):
         folder = ROOT / "files/printed-3mf" / f"{start:%Y-%m-%d_%H-%M-%S}_{model.replace(' ', '_')}"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{model}.gcode.3mf").write_bytes(blob)
-        cover(model, cols_hex[0], ROOT / f"files/snapshots/covers/{pid}.png")
+        cover(model, cols_hex, ROOT / f"files/snapshots/covers/{pid}.png")
 
+    # Live chamber / Live 3D modal uses the complex dual-material Twisted Planter
     blob, _ = sliced_3mf("Twisted Planter", ["2DD4BF"])
     cache = ROOT / "ha-config/www/media/ha-bambulab/demo/prints/cache"
     cache.mkdir(parents=True, exist_ok=True)
@@ -454,7 +576,7 @@ def seed_files(featured):
     state_dir.mkdir(parents=True, exist_ok=True)
     items = []
     for i, (name, sid, printer, prio, g, d, noz, note, status) in enumerate([
-        ("Enclosure Vent Louver", 3, "x2d", "High", 68, "2h 26m", "0.6mm", "Dry PA6-CF 8h @ 80°C first", "queued"),
+        ("Turbine Impeller", 3, "x2d", "High", 92, "3h 16m", "0.6mm", "Dry PA6-CF 8h @ 80°C first", "queued"),
         ("Voron Stealthburner Shroud", 7, "x2d", "High", 94, "3h 18m", "0.4mm", "Use Engineering Plate + glue", "queued"),
         ("Drill Battery Wall Dock", 5, "x2d", "Normal", 152, "4h 4m", "0.6mm", "5 walls, 25% gyroid", "queued"),
         ("TPU Shock Foot x4", 10, "x2d", "Normal", 39, "1h 16m", "0.4mm", "External spool only (TPU)", "queued"),
@@ -464,7 +586,7 @@ def seed_files(featured):
     ]):
         s = BY_ID[sid]
         items.append({"id": f"demo-{i}", "printer_id": printer, "name": name, "priority": prio, "status": status, "material": s[3],
-                      "filament": f"{s[1]} {s[2]}", "color": "#" + s[4].split(",")[0], "spool_id": sid, "nozzle": noz, "est_grams": g,
+                      "filament": fmt_filament(sid), "color": "#" + s[4].split(",")[0], "spool_id": sid, "nozzle": noz, "est_grams": g,
                       "est_duration": d, "notes": note, "cover_url": f"/local/snapshots/covers/{featured[name]}.png" if name in featured else "",
                       "source_print_id": None, "created_ms": (now - 3600 * (i + 2)) * 1000})
     q_json = json.dumps({"items": items, "updated_ms": now * 1000})
@@ -502,12 +624,12 @@ def entity_states(prefix, mode):
 
     def tray(sid):
         s = BY_ID[sid]
-        return s[2], {"name": s[2], "type": s[3], "color": "#" + s[4].split(",")[0] + "FF", "remain": round(s[5] / 10), "empty": False}
+        return fmt_filament(sid), {"name": fmt_filament(sid), "type": s[3], "color": "#" + s[4].split(",")[0] + "FF", "remain": round(s[5] / 10), "empty": False}
 
     out = {
         p + "print_status": ("running" if live else "idle", {}), p + "current_stage": ("printing" if live else "idle", {}),
         p + "task_name": ("Twisted Planter", {}), p + "gcode_filename": ("", {}), p + "print_type": ("cloud" if live else "idle", {}),
-        p + "print_progress": ("68" if live else "0", pct), p + "current_layer": ("184" if live else "0", {}), p + "total_layer_count": ("270", {}),
+        p + "print_progress": ("68" if live else "0", pct), p + "current_layer": ("163" if live else "0", {}), p + "total_layer_count": ("240", {}),
         p + "remaining_time": ("1.13" if live else "0", {"unit_of_measurement": "h"}), p + "start_time": ((now - dt.timedelta(minutes=144)).isoformat(), {}),
         p + "print_weight": ("118", {"unit_of_measurement": "g", "Tray 2": "118"}), p + "active_nozzle": ("left", {}), p + "active_tray": tray(2),
         p + "speed_profile": ("standard", {}), p + "print_bed_type": ("textured_pei_plate", {}), p + "airduct_mode": ("cooling", {}),

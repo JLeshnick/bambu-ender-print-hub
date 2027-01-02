@@ -19,8 +19,8 @@ test("inferPlateStyle classifies Glacier, Textured PEI, and Ender plates", () =>
 });
 
 test("inferNozzleStyle classifies hardened, stainless, brass, highflow", () => {
-  assert.equal(inferNozzleStyle("Bambu 0.4mm Hardened (Stock #1)", "x2d"), "nozzle_hardened");
-  assert.equal(inferNozzleStyle("Bambu 0.2mm Stainless (FAH059)", "x2d"), "nozzle_stainless");
+  assert.equal(inferNozzleStyle("Bambu 0.4mm Hardened #1", "x2d"), "nozzle_hardened");
+  assert.equal(inferNozzleStyle("Bambu 0.2mm Stainless", "x2d"), "nozzle_stainless");
   assert.equal(inferNozzleStyle("Ender S1+ 0.4mm Brass", "ender_s1_plus"), "nozzle_brass");
 });
 

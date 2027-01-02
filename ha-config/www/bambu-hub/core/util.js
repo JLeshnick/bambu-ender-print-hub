@@ -181,8 +181,12 @@ export function renderAlertBannerHtml(alerts, light = false) {
 }
 export const RAINBOW_PALETTE = ["#EC4899", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6"];
 export const DEFAULT_TAG_PRESETS = [
-  { name: "Functional", color: "#C084FC" },
-  { name: "Workshop", color: "#FDBA74" },
+  { name: "Engineering", color: "#38BDF8" },
+  { name: "Functional", color: "#34D399" },
+  { name: "Workshop", color: "#F59E0B" },
+  { name: "Prototype", color: "#A78BFA" },
+  { name: "Household", color: "#2DD4BF" },
+  { name: "Gift", color: "#F472B6" },
 ];
 export const TAG_FALLBACK_COLORS = ["#C084FC", "#FDBA74", "#38BDF8", "#34D399", "#F472B6"];
 

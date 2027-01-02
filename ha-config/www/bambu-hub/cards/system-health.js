@@ -441,7 +441,7 @@ export class BambuSystemHealthCard extends BambuBaseCard {
           return `
             <div style="margin:0 0 12px;padding:8px 10px;border:1px solid var(--ha-card-border-color,rgba(255,255,255,0.10));border-radius:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;font-size:var(--bh-fs-xs);background:rgba(59,130,246,0.05);">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <b style="font-size:var(--bh-fs-sm);">Ender Host (${escHtml(ep.hostname || "ender-pi")})</b>
+                <b style="font-size:var(--bh-fs-sm);">Ender Host (${escHtml(ep.hostname || "klipper-pi")})</b>
                 <span class="badge ${ep.online ? "live" : "warn"}">${ep.online ? "ONLINE" : "OFFLINE"}</span>
                 ${ep.online ? `<span class="badge info">Klipper: ${escHtml(ep.klipper_state || "—")}</span>` : ""}
                 ${ep.online && ep.klipper_version ? `<span class="badge">${escHtml(ep.klipper_version)}</span>` : ""}

@@ -34,7 +34,7 @@ class TestHardwareInventory(unittest.TestCase):
                     filament_weight_g, bed_type, left_nozzle, right_nozzle, left_weight_g
                 ) VALUES
                     ('x2d', 'Gridfinity Bin', 'Success', '2026-12-01T10:00:00', '2026-12-01T11:30:00', '1h 30m',
-                     50.0, 'Textured Plate', 'Bambu 0.4mm Hardened (Stock #1)', '', 50.0),
+                     50.0, 'Textured Plate', 'Bambu 0.4mm Hardened #1', '', 50.0),
                     ('ender_s1_plus', 'Ender Bracket', 'Success', '2026-12-02T10:00:00', '2026-12-02T11:00:00', '1h 0m',
                      30.0, 'PEI', 'Ender S1+ 0.4mm', '', 30.0)
                 """
@@ -53,10 +53,10 @@ class TestHardwareInventory(unittest.TestCase):
         names = {it["name"] for it in data["items"]}
         self.assertIn("Bambu Textured PEI Plate", names)
         self.assertIn("BIQU CryoGrip Pro Glacier", names)
-        self.assertIn("Bambu 0.4mm Hardened (Stock #1)", names)
+        self.assertIn("Bambu 0.4mm Hardened #1", names)
         self.assertIn("Ender S1+ PEI Sheet", names)
         self.assertEqual(data["installed"]["x2d:plate"]["name"], "Bambu Textured PEI Plate")
-        self.assertEqual(data["installed"]["x2d:left"]["name"], "Bambu 0.4mm Hardened (Stock #1)")
+        self.assertEqual(data["installed"]["x2d:left"]["name"], "Bambu 0.4mm Hardened #1")
 
         # Verify legacy prints were backfilled with plate_id and left_nozzle_id
         with contextlib.closing(sqlite3.connect(str(self.db_path))) as conn:
@@ -111,7 +111,7 @@ class TestHardwareInventory(unittest.TestCase):
             vault_server.STATE_DIR = pathlib.Path(self._tmp.name)
             _, data = hardware_store.list_hardware(self.db_path)
             glacier = next(it for it in data["items"] if it["name"] == "BIQU CryoGrip Pro Glacier")
-            noz_06 = next(it for it in data["items"] if it["name"] == "Sahvaim 0.6mm Hardened")
+            noz_06 = next(it for it in data["items"] if it["name"] == "0.6mm Hardened")
 
             code, res = vault_server.update_print_record(
                 1,
@@ -125,7 +125,7 @@ class TestHardwareInventory(unittest.TestCase):
             upd = res["updated"]
             self.assertEqual(upd["bed"], "BIQU CryoGrip Pro Glacier")
             self.assertEqual(upd["plate_style"], "biqu_glacier")
-            self.assertEqual(upd["left_nozzle"], "Sahvaim 0.6mm Hardened")
+            self.assertEqual(upd["left_nozzle"], "0.6mm Hardened")
 
             _, after = hardware_store.list_hardware(self.db_path)
             self.assertEqual(after["installed"]["x2d:plate"]["id"], glacier["id"])
@@ -137,7 +137,7 @@ class TestHardwareInventory(unittest.TestCase):
     def test_hardware_details_and_service_reset(self) -> None:
         _, data = hardware_store.list_hardware(self.db_path)
         pei = next(it for it in data["items"] if it["name"] == "Bambu Textured PEI Plate")
-        noz = next(it for it in data["items"] if it["name"] == "Bambu 0.4mm Hardened (Stock #1)")
+        noz = next(it for it in data["items"] if it["name"] == "Bambu 0.4mm Hardened #1")
 
         code, det = hardware_store.get_hardware_details(self.db_path, pei["id"])
         self.assertEqual(code, 200)

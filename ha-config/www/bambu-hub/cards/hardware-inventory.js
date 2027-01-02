@@ -348,7 +348,7 @@ export class BambuHardwareInventoryCard extends BambuBaseCard {
           </div>
           <div class="hw-field">
             <label>Brand</label>
-            <input class="hw-input" id="hw-f-brand" value="${escHtml(f.brand || "")}" placeholder="${isPlate ? "BIQU / Bambu Lab" : "Bambu Lab / Sahvaim"}">
+            <input class="hw-input" id="hw-f-brand" value="${escHtml(f.brand || "")}" placeholder="${isPlate ? "BIQU / Bambu Lab" : "Bambu Lab / E3D / Creality"}">
           </div>
           <div class="hw-field">
             <label>Spec</label>

@@ -154,10 +154,26 @@ for (const dark of [true, false]) {
     await d.page.locator(".bh-cam-modal-overlay img.bh-cam-feed").first().waitFor({ state: "visible", timeout: 15000 });
     await d.wait(2000);
   });
+  await d.step("live-3d", async () => {
+    await d.page.locator("#cm-tab-3d").first().click();
+    await d.page.locator("#bambu-print-modal-host #v3-slider").first().waitFor({ state: "visible", timeout: 25000 });
+    await d.wait(10000);
+    await d.page.locator("#bambu-print-modal-host #v3-slider").first().evaluate((el) => {
+      const target = Math.max(10, Math.round(Number(el.max || 240) * 0.44));
+      el.value = String(target);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await d.wait(3500);
+  });
   await d.step("shelf", async () => {
     await d.go("overview", 10000);
     await d.page.locator("#btn-toggle-shelf").first().click();
     await d.wait(4000);
+  });
+  await d.step("custom-tooltip", async () => {
+    await d.page.locator('.spool-roll[data-spool-id="3"]').first().hover();
+    await d.wait(1200);
   });
   await d.step("ender", async () => {
     await d.go("overview", 9000);
@@ -166,8 +182,22 @@ for (const dark of [true, false]) {
   });
   await d.step("queue", () => d.go("queue"));
   await d.step("log", () => d.go("history"));
-  await d.step("detail-vase", () => d.openPrint("Spiral Vase", "model3d", 20000));
-  await d.step("detail-louver", () => d.openPrint("Enclosure Vent Louver", "model3d", 20000));
+  await d.step("custom-dropdown", async () => {
+    await d.page.locator(".row-tag-btn").first().click();
+    await d.wait(800);
+  });
+  await d.step("detail-vase", () => d.openPrint("Spiral Vase", "model3d", 18000));
+  await d.step("detail-impeller", async () => {
+    await d.openPrint("Turbine Impeller", "model3d", 20000);
+    await d.page.locator("#bambu-print-modal-host #v3-slider").first().evaluate((el) => {
+      const target = Math.max(10, Math.round(Number(el.max || 116) * 0.72));
+      el.value = String(target);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await d.wait(3000);
+  });
+  await d.step("detail-gears", () => d.openPrint("Planetary Gear Set", "model3d", 18000));
   await d.step("detail-curves", () => d.openPrint("Twisted Planter", "telemetry", 5000));
   await d.step("analytics", () => d.go("analytics", 8000));
   await d.step("breakdown", async () => {
@@ -204,7 +234,16 @@ for (const dark of [true, false]) {
     await m.page.locator('[data-printer-filter="ender_s1_plus"]').first().click();
     await m.wait(3000);
   });
-  await m.step("detail-louver", () => m.openPrint("Enclosure Vent Louver", "model3d", 20000));
+  await m.step("detail-impeller", async () => {
+    await m.openPrint("Turbine Impeller", "model3d", 20000);
+    await m.page.locator("#bambu-print-modal-host #v3-slider").first().evaluate((el) => {
+      const target = Math.max(10, Math.round(Number(el.max || 116) * 0.72));
+      el.value = String(target);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await m.wait(2500);
+  });
   await m.step("analytics", () => m.go("analytics", 8000));
   await m.ctx.close();
 }

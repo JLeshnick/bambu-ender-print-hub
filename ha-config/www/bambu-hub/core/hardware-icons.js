@@ -40,7 +40,7 @@ export function inferNozzleStyle(name, printerId = "x2d", explicitStyle = "") {
   if (ex) return ex;
   const s = String(name || "").toLowerCase();
   if (s.includes("brass")) return "nozzle_brass";
-  if (s.includes("stainless") || s.includes("fah059")) return "nozzle_stainless";
+  if (s.includes("stainless")) return "nozzle_stainless";
   if (s.includes("high flow") || s.includes("highflow") || s.includes("cht") || s.includes("copper")) return "nozzle_highflow";
   if (s.includes("hardened")) return "nozzle_hardened";
   return String(printerId || "").includes("ender") ? "nozzle_brass" : "nozzle_hardened";

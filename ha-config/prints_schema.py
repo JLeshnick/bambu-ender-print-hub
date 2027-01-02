@@ -420,44 +420,44 @@ def _mig_11(conn: sqlite3.Connection) -> None:
                 "biqu_glacier", "#4A90B8", "active", "",
                 "Low-temp adhesion plate for PLA/PETG/ABS; slice as Cool Plate or Smooth PEI.", now_iso, now_iso,
             ),
-            # X2D Nozzles (matching configuration.yaml options)
+            # X2D Nozzles (generic starter options matching configuration.yaml)
             (
-                "nozzle", "x2d", "Bambu 0.4mm Hardened (Stock #1)", "Bambu Lab",
+                "nozzle", "x2d", "Bambu 0.4mm Hardened #1", "Bambu Lab",
                 "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B",
                 "active", "x2d:left", "", now_iso, now_iso,
             ),
             (
-                "nozzle", "x2d", "Bambu 0.4mm Hardened (Stock #2)", "Bambu Lab",
+                "nozzle", "x2d", "Bambu 0.4mm Hardened #2", "Bambu Lab",
                 "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B",
                 "active", "x2d:right", "", now_iso, now_iso,
             ),
             (
-                "nozzle", "x2d", "Bambu 0.4mm Hardened (Spare #3)", "Bambu Lab",
+                "nozzle", "x2d", "Bambu 0.4mm Hardened #3", "Bambu Lab",
                 "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#64748B",
                 "spare", "", "", now_iso, now_iso,
             ),
             (
-                "nozzle", "x2d", "Bambu 0.2mm Stainless (FAH059)", "Bambu Lab",
+                "nozzle", "x2d", "Bambu 0.2mm Stainless", "Bambu Lab",
                 "0.2mm Stainless Steel", "0.2", "", "nozzle_stainless", "#94A3B8",
                 "spare", "", "", now_iso, now_iso,
             ),
             (
-                "nozzle", "x2d", "Sahvaim 0.2mm Hardened", "Sahvaim",
+                "nozzle", "x2d", "0.2mm Hardened", "Generic",
                 "0.2mm Hardened Steel", "0.2", "", "nozzle_hardened", "#475569",
                 "spare", "", "", now_iso, now_iso,
             ),
             (
-                "nozzle", "x2d", "Sahvaim 0.4mm Hardened", "Sahvaim",
+                "nozzle", "x2d", "0.4mm Hardened", "Generic",
                 "0.4mm Hardened Steel", "0.4", "", "nozzle_hardened", "#475569",
                 "spare", "", "", now_iso, now_iso,
             ),
             (
-                "nozzle", "x2d", "Sahvaim 0.6mm Hardened", "Sahvaim",
+                "nozzle", "x2d", "0.6mm Hardened", "Generic",
                 "0.6mm Hardened Steel", "0.6", "", "nozzle_hardened", "#475569",
                 "spare", "", "", now_iso, now_iso,
             ),
             (
-                "nozzle", "x2d", "Sahvaim 0.8mm Hardened", "Sahvaim",
+                "nozzle", "x2d", "0.8mm Hardened", "Generic",
                 "0.8mm Hardened Steel", "0.8", "", "nozzle_hardened", "#475569",
                 "spare", "", "", now_iso, now_iso,
             ),
