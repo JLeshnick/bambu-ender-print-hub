@@ -337,7 +337,9 @@ You can skip its **Automations** page. Usage tracking works without it.
 
 ## Optional extras
 
-- **The live 3D model inside the Bambu:** open the **System** tab, scroll to **Beta Features**, and click **Enable Live 3D Chamber**. It's remembered per device.
+- **Live 3D Chamber & Artwork Style:** open the **System** tab to toggle **Live 3D Chamber** (`3D PART` vs. `BENCHY`) and **Artwork Style** (`REALISTIC` WebP vs. `VECTOR SVG`). Both are saved per device.
+- **Track build plates & nozzles:** open the **Inventory** tab and switch to **Hardware** to log plates, nozzles, washes, cold pulls, and slicer mismatch checks.
+- **Print thermal spool labels:** see [`tools/niimbot-labels/README.md`](../tools/niimbot-labels/README.md) to generate D11/D110 or B1/B21 labels straight from Spoolman and batch-print offline over Web Bluetooth.
 - **On your phone:** install the Home Assistant app and enter the same address. It works while you're on your home Wi-Fi.
 - **Away from home:** use [Tailscale](https://tailscale.com/), a free private VPN. Don't open ports on your router.
 - **The dark look in the README pictures:** click your name at the bottom left and choose the **Bambu Studio Dark** theme.

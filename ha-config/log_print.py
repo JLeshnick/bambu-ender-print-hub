@@ -49,7 +49,7 @@ def _assert_ftps_pin(ftp) -> None:
     digest = hashlib.sha256(der or b"").hexdigest()
     if digest != pin:
         raise ssl.SSLError("Bambu FTPS certificate fingerprint mismatch")
-LOCAL_TZ = ZoneInfo(ENV.get("TZ", "UTC"))
+LOCAL_TZ = ZoneInfo(ENV.get("TZ", "America/Chicago"))
 
 SNAPSHOT_DIR = CONFIG_DIR / "www/snapshots" if (CONFIG_DIR / "www").exists() else (SCRIPT_DIR.parent / "files/snapshots")
 START_MARKER = CONFIG_DIR / ".last_print_start"
@@ -1639,12 +1639,72 @@ def _resolve_prints_db() -> pathlib.Path:
     return pathlib.Path("/data/db/prints.db")
 
 
+_PRINTS_SCHEMA_MOD = None
+
+
+def _load_prints_schema():
+    global _PRINTS_SCHEMA_MOD
+    if _PRINTS_SCHEMA_MOD is None:
+        schema_path = SCRIPT_DIR / "prints_schema.py"
+        spec = importlib.util.spec_from_file_location("prints_schema", schema_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PRINTS_SCHEMA_MOD = mod
+    return _PRINTS_SCHEMA_MOD
+
+
+def _bed_categories(text: str) -> set[str]:
+    s = str(text or "").strip().lower().replace("_", " ")
+    if not s or s in ("unknown", "unavailable"):
+        return set()
+    cats: set[str] = set()
+    if "textured" in s:
+        cats.add("textured")
+    if "smooth" in s or "high temp" in s or "hot plate" in s:
+        cats.add("smooth")
+    if any(k in s for k in ("cool", "supertack", "glacier", "frostbite", "cryogrip")):
+        cats.add("cool")
+    if "engineering" in s:
+        cats.add("engineering")
+    return cats
+
+
+def _detect_hardware_mismatch_note(
+    conn: sqlite3.Connection,
+    bed_raw: str,
+    l_hw_size: str,
+    r_hw_size: str,
+    used_left: bool,
+    used_right: bool,
+) -> str:
+    """Compare printer-reported bed type & nozzle sizes against installed hardware_items."""
+    ps_mod = _load_prints_schema()
+    inst = ps_mod.resolve_installed_hardware_full(conn, "x2d")
+    msgs: list[str] = []
+    plate = inst.get("plate")
+    if plate and bed_raw:
+        hw_cats = _bed_categories(bed_raw)
+        exp_cats = _bed_categories(plate.get("slicer_bed_type") or plate.get("name") or "")
+        if hw_cats and exp_cats and not (hw_cats & exp_cats):
+            clean_bed = bed_raw.replace("_", " ").title()
+            msgs.append(f"plate sliced as {clean_bed} vs installed {plate['name']}")
+    if used_left and l_hw_size and l_hw_size not in ("unknown", "unavailable"):
+        ln = inst.get("left")
+        if ln:
+            sel_sz = ln.get("nozzle_size_mm") or ""
+            if (sel_sz and sel_sz != l_hw_size) or (not sel_sz and f"{l_hw_size}mm" not in ln["name"]):
+                msgs.append(f"left nozzle reported {l_hw_size}mm vs installed {ln['name']}")
+    if used_right and r_hw_size and r_hw_size not in ("unknown", "unavailable"):
+        rn = inst.get("right")
+        if rn:
+            sel_sz = rn.get("nozzle_size_mm") or ""
+            if (sel_sz and sel_sz != r_hw_size) or (not sel_sz and f"{r_hw_size}mm" not in rn["name"]):
+                msgs.append(f"right nozzle reported {r_hw_size}mm vs installed {rn['name']}")
+    return f"Hardware mismatch: {'; '.join(msgs)}" if msgs else ""
+
+
 def _ensure_prints_schema(conn: sqlite3.Connection) -> None:
-    schema_path = SCRIPT_DIR / "prints_schema.py"
-    spec = importlib.util.spec_from_file_location("prints_schema", schema_path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    mod.ensure_schema(conn)
+    _load_prints_schema().ensure_schema(conn)
 
 
 def format_used_spool_remaining(spools: list, spool_ids: str, filament_ids: str) -> str:
@@ -1772,6 +1832,41 @@ def _insert_sqlite_print(
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
         cols = {r[1] for r in conn.execute("PRAGMA table_info(prints)").fetchall()}
         has_rk = "run_key" in cols
+        has_hw = {"plate_id", "left_nozzle_id", "right_nozzle_id"}.issubset(cols)
+        plate_id = None
+        left_noz_id = None
+        right_noz_id = None
+        bed_val = str(record.get("Bed Type") or "")
+        l_noz_val = str(record.get("Left Nozzle") or "")
+        r_noz_val = str(record.get("Right Nozzle") or "")
+        if has_hw:
+            ps_mod = _load_prints_schema()
+            inst = ps_mod.resolve_installed_hardware(conn, "x2d")
+            if "plate" in inst:
+                plate_id, bed_val = inst["plate"]
+                record["Bed Type"] = bed_val
+            if l_noz_val:
+                left_noz_id = ps_mod.match_hardware_id(conn, "nozzle", "x2d", l_noz_val)
+                if left_noz_id is None and "left" in inst:
+                    left_noz_id, l_noz_val = inst["left"]
+                    record["Left Nozzle"] = l_noz_val
+            if r_noz_val:
+                right_noz_id = ps_mod.match_hardware_id(conn, "nozzle", "x2d", r_noz_val)
+                if right_noz_id is None and "right" in inst:
+                    right_noz_id, r_noz_val = inst["right"]
+                    record["Right Nozzle"] = r_noz_val
+            # Flag hardware mismatch in Notes if printer bed/nozzle disagreed with installed inventory
+            mm_note = _detect_hardware_mismatch_note(
+                conn,
+                str(record.get("_raw_bed_type") or ""),
+                str(record.get("_raw_left_nozzle_size") or ""),
+                str(record.get("_raw_right_nozzle_size") or ""),
+                bool(l_noz_val),
+                bool(r_noz_val),
+            )
+            if mm_note and mm_note not in str(record.get("Notes") or ""):
+                cur_notes = str(record.get("Notes") or "").strip()
+                record["Notes"] = f"{cur_notes} | {mm_note}" if cur_notes else mm_note
         if has_rk:
             cur = conn.execute("""
                 INSERT INTO prints (
@@ -1792,9 +1887,9 @@ def _insert_sqlite_print(
                 str(record.get("Spool ID") or ""),
                 float(record.get("Filament Weight (g)") or 0.0),
                 float(record.get("Filament Cost ($)") or 0.0),
-                str(record.get("Bed Type") or ""),
-                str(record.get("Left Nozzle") or ""),
-                str(record.get("Right Nozzle") or ""),
+                bed_val,
+                l_noz_val,
+                r_noz_val,
                 float(record.get("Left Weight (g)") or 0.0),
                 float(record.get("Right Weight (g)") or 0.0),
                 "" if record.get("Left K-Value") is None else str(record.get("Left K-Value")),
@@ -1809,6 +1904,11 @@ def _insert_sqlite_print(
                 now_iso,
                 now_iso,
             ))
+            if has_hw:
+                conn.execute(
+                    "UPDATE prints SET plate_id = ?, left_nozzle_id = ?, right_nozzle_id = ? WHERE id = ?",
+                    (plate_id, left_noz_id, right_noz_id, int(cur.lastrowid)),
+                )
         else:
             cur = conn.execute("""
                 INSERT INTO prints (
@@ -2169,6 +2269,15 @@ def _update_sqlite_enrichment(
                 int(print_id),
             ),
         )
+        u_cols = {r[1] for r in conn.execute("PRAGMA table_info(prints)").fetchall()}
+        if {"left_nozzle_id", "right_nozzle_id"}.issubset(u_cols):
+            ps_mod = _load_prints_schema()
+            l_id_u = ps_mod.match_hardware_id(conn, "nozzle", "x2d", str(record.get("Left Nozzle") or ""))
+            r_id_u = ps_mod.match_hardware_id(conn, "nozzle", "x2d", str(record.get("Right Nozzle") or ""))
+            conn.execute(
+                "UPDATE prints SET left_nozzle_id = ?, right_nozzle_id = ? WHERE id = ?",
+                (l_id_u, r_id_u, int(print_id)),
+            )
         cal_updates = []
         cal_vals = []
         for col, rkey in (
@@ -2297,6 +2406,7 @@ def _snapshot_trays(spools: list) -> dict:
                 "name": _format_filament_name(fil),
                 "material": str(fil.get("material") or "").strip().upper(),
                 "color_hex": str(fil.get("color_hex") or "").strip(),
+                "remaining_g": round(float(sp.get("remaining_weight") or 0), 2),
             }
     return snap
 
@@ -2325,6 +2435,135 @@ def _insert_sqlite_print_with_retry(record, cover_bytes=None, snap_file=None, ru
                 continue
             raise
     raise last_exc
+
+
+def _apply_mid_print_spool_swaps(
+    spool_rows: list[dict],
+    run_key: str,
+    current_spools: list,
+    final_progress_pct: float = 100.0,
+) -> tuple[list[dict], list[str], bool]:
+    """Auto-split spool_rows when a slot swapped spools mid-print (e.g. filament runout).
+
+    Returns (updated_spool_rows, swap_descriptions, did_split).
+    """
+    db_path = _resolve_prints_db()
+    if not db_path.is_file():
+        return spool_rows, [], False
+    entries = []
+    pause_pct = None
+    try:
+        with contextlib.closing(sqlite3.connect(str(db_path), timeout=5)) as conn:
+            if not _has_print_runs_table(conn):
+                return spool_rows, [], False
+            row = None
+            if run_key:
+                row = conn.execute(
+                    "SELECT spool_snapshot FROM print_runs WHERE printer_id = 'x2d' AND run_key = ? ORDER BY id DESC LIMIT 1",
+                    (run_key,),
+                ).fetchone()
+            if not row:
+                row = conn.execute(
+                    "SELECT spool_snapshot FROM print_runs WHERE printer_id = 'x2d' AND status = 'active' ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+            if row and row[0]:
+                parsed = json.loads(row[0])
+                if isinstance(parsed, list):
+                    entries = parsed
+            if run_key and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='print_pauses'").fetchone():
+                pr = conn.execute(
+                    "SELECT progress_pct FROM print_pauses WHERE run_key = ? AND progress_pct > 0 ORDER BY id DESC LIMIT 1",
+                    (run_key,),
+                ).fetchone()
+                if pr and pr[0] is not None:
+                    pause_pct = float(pr[0])
+    except (sqlite3.Error, ValueError):
+        return spool_rows, [], False
+
+    if not entries:
+        return spool_rows, [], False
+
+    cur_trays = _snapshot_trays(current_spools)
+    first_trays = entries[0].get("trays") or {}
+    all_keys = set(first_trays.keys()) | set(cur_trays.keys())
+    for e in entries[1:]:
+        all_keys |= set((e.get("trays") or {}).keys())
+
+    swap_map: dict[str, tuple[dict, dict, float | None]] = {}
+    descs: list[str] = []
+    for sk in sorted(all_keys):
+        seq_meta: list[dict] = []
+        swap_prog: float | None = None
+        for e in entries:
+            tm = (e.get("trays") or {}).get(sk)
+            sid = tm.get("spool_id") if isinstance(tm, dict) else None
+            if sid is not None and (not seq_meta or seq_meta[-1].get("spool_id") != sid):
+                if seq_meta and e.get("progress") is not None:
+                    try:
+                        swap_prog = float(e.get("progress"))
+                    except (TypeError, ValueError):
+                        pass
+                seq_meta.append(tm)
+        cm = cur_trays.get(sk)
+        csid = cm.get("spool_id") if isinstance(cm, dict) else None
+        if csid is not None and (not seq_meta or seq_meta[-1].get("spool_id") != csid):
+            seq_meta.append(cm)
+        if len(seq_meta) >= 2:
+            swap_map[sk] = (seq_meta[0], seq_meta[-1], swap_prog if swap_prog is not None else pause_pct)
+
+    if not swap_map:
+        return spool_rows, [], False
+
+    spools_by_id = {s.get("id"): s for s in (current_spools or []) if s.get("id") is not None}
+    updated: list[dict] = []
+    did_split = False
+    for r in spool_rows:
+        sk = str(r.get("slot_key") or "")
+        total_g = float(r.get("grams") or 0)
+        if sk not in swap_map or total_g <= 0.2:
+            updated.append(r)
+            continue
+        old_meta, new_meta, prog_at_swap = swap_map[sk]
+        old_sid = old_meta.get("spool_id")
+        new_sid = new_meta.get("spool_id")
+        # Priority 1: exact runout remainder recorded on the old spool at print start
+        old_start_rem = old_meta.get("remaining_g")
+        old_g = None
+        if isinstance(old_start_rem, (int, float)) and 0.1 <= float(old_start_rem) < total_g - 0.1:
+            old_g = round(float(old_start_rem), 2)
+        # Priority 2: pause/snapshot progress percentage when the swap happened
+        if old_g is None and prog_at_swap is not None and 0 < prog_at_swap < max(1.0, final_progress_pct):
+            frac = max(0.05, min(0.95, prog_at_swap / max(1.0, final_progress_pct)))
+            old_g = round(total_g * frac, 2)
+        if old_g is None:
+            old_g = round(total_g * 0.5, 2)
+        new_g = round(max(0.01, total_g - old_g), 2)
+
+        old_sp = spools_by_id.get(old_sid) or {}
+        old_fil = old_sp.get("filament") or {}
+        old_col = str(old_meta.get("color_hex") or old_fil.get("color_hex") or r.get("color_hex") or "").strip()
+        if old_col and not old_col.startswith("#"):
+            old_col = f"#{old_col}"
+        old_row = dict(r)
+        old_row.update({
+            "spool_id": old_sid,
+            "filament_id": old_meta.get("filament_id") or old_fil.get("id"),
+            "filament_name": old_meta.get("name") or _format_filament_name(old_fil) or r.get("filament_name") or "",
+            "material": old_meta.get("material") or str(old_fil.get("material") or r.get("material") or "").strip().upper(),
+            "color_hex": old_col or r.get("color_hex") or "",
+            "grams": old_g,
+        })
+        new_row = dict(r)
+        new_row["grams"] = new_g
+        updated.append(old_row)
+        updated.append(new_row)
+        did_split = True
+        descs.append(f"{sk} (#{old_sid} {old_g}g -> #{new_sid} {new_g}g)")
+
+    if not did_split:
+        for sk, (om, nm, _) in swap_map.items():
+            descs.append(f"{sk} (#{om.get('spool_id')} -> #{nm.get('spool_id')})")
+    return updated, descs, did_split
 
 
 def _detect_mid_print_spool_swaps(run_key: str, current_spools: list) -> list[str]:
@@ -2766,6 +3005,9 @@ def main():
         **({"PA Calibrated": pa_cal_init} if pa_cal_init else {}),
         **({"Flow Cal Mode": flow_cal_mode} if flow_cal_mode else {}),
         "Bed Type": bed_type,
+        "_raw_bed_type": bed_raw if bed_raw not in ("unknown", "unavailable") else "",
+        "_raw_left_nozzle_size": str(find_state("sensor", "left_nozzle_size", "")["state"]).strip(),
+        "_raw_right_nozzle_size": str(find_state("sensor", "right_nozzle_size", "")["state"]).strip(),
         "Slicer Settings": "",
         "Notes": auto_note,
         "Raw Telemetry": raw_telemetry_str,
@@ -2898,8 +3140,17 @@ def main():
         unmapped_slots = [r.get("slot_key") for r in spool_rows if r.get("spool_id") is None and r.get("slot_key")]
         if unmapped_slots:
             auto_note = _append_review_note(auto_note, f"unmapped tray(s) had no Spoolman spool: {', '.join(unmapped_slots)}")
-        swap_descs = _detect_mid_print_spool_swaps(run_key, spools)
-        if swap_descs:
+        spool_rows, swap_descs, did_swap_split = _apply_mid_print_spool_swaps(
+            spool_rows,
+            run_key,
+            spools,
+            final_progress_pct=prog_pct if prog_pct > 0 else (100.0 if status == "Success" else 0.0),
+        )
+        if did_swap_split:
+            filament_ids, filament_names, spool_ids = _summarize_spool_rows(spool_rows)
+            est_cost = _estimate_cost_from_spool_rows(spool_rows, spools)
+            auto_note = _append_review_note(auto_note, f"mid-print spool swap auto-split on {', '.join(swap_descs)}")
+        elif swap_descs:
             auto_note = _append_review_note(auto_note, f"spool swap mid-print on {', '.join(swap_descs)}; confirm split")
         record.update({
             "Filament Weight (g)": weight,

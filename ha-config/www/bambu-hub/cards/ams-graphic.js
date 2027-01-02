@@ -14,6 +14,8 @@ import {
   extractLivePrint,
   fmtDurMs,
   fmtFinishEta,
+  formatBedType,
+  getLiveBedType,
   getTagPresets,
   mdiIcon,
   navigateHaTab,
@@ -26,7 +28,7 @@ import {
 import { openCameraModal, updateCameraModal } from "../modal/camera-modal.js";
 import { openScreenModal, updateScreenModal } from "../modal/screen-modal.js";
 import { updatePrintModal } from "../modal/print-modal.js";
-import { getLiveChamber3DPreview, getLiveChamber3DMeta } from "../core/chamber-live-3d.js";
+import { getLiveChamber3DPreview, getLiveChamber3DMeta, projectChamberBedSvgY } from "../core/chamber-live-3d.js";
 import { spoolFamily, spoolHueKey } from "../core/color.js";
 import { BED_OCCUPIED_ENTITY } from "../core/preflight.js";
 import { getEnderActiveSpoolId } from "../core/printer-filter.js";
@@ -54,20 +56,31 @@ import {
   updateRichSpoolCache,
 } from "../core/spool-shelf-shared.js";
 
-const X2D_CLOSED_IMG_URL = new URL("../assets/x2d-ams-closed.svg", import.meta.url).href;
-const X2D_OPEN_IMG_URL = new URL("../assets/x2d-ams-open.svg", import.meta.url).href;
+const X2D_ART_WEBP = {
+  closed: new URL("../assets/x2d-ams-closed.webp", import.meta.url).href,
+  open: new URL("../assets/x2d-ams-open.webp", import.meta.url).href,
+  chamberEmpty: new URL("../assets/chamber-empty.webp", import.meta.url).href,
+  chamberHead: new URL("../assets/chamber-toolhead.webp", import.meta.url).href,
+  chamberZ: [0, 1, 2, 3, 4, 5].map(
+    (i) => new URL(`../assets/chamber-z-${i}.webp`, import.meta.url).href
+  ),
+};
+const X2D_ART_SVG = {
+  closed: new URL("../assets/x2d-ams-closed.svg", import.meta.url).href,
+  open: new URL("../assets/x2d-ams-open.svg", import.meta.url).href,
+  chamberEmpty: new URL("../assets/chamber-empty.svg", import.meta.url).href,
+  chamberHead: new URL("../assets/chamber-toolhead.svg", import.meta.url).href,
+  chamberZ: [0, 1, 2, 3, 4, 5].map(
+    (i) => new URL(`../assets/chamber-z-${i}.svg`, import.meta.url).href
+  ),
+};
 const IS_DEV_BUNDLE = import.meta.url.includes("/bambu-hub-dev/");
-const CHAMBER_EMPTY_URL = new URL("../assets/chamber-empty.svg", import.meta.url).href;
-const CHAMBER_HEAD_URL = new URL("../assets/chamber-toolhead.svg", import.meta.url).href;
-const CHAMBER_Z_URLS = [0, 1, 2, 3, 4, 5].map(
-  (i) => new URL(`../assets/chamber-z-${i}.svg`, import.meta.url).href
-);
 try {
-  const _p1 = new Image(); _p1.src = X2D_CLOSED_IMG_URL;
-  const _p2 = new Image(); _p2.src = X2D_OPEN_IMG_URL;
-  const _pe = new Image(); _pe.src = CHAMBER_EMPTY_URL;
-  const _ph = new Image(); _ph.src = CHAMBER_HEAD_URL;
-  CHAMBER_Z_URLS.forEach((u) => { const _pz = new Image(); _pz.src = u; });
+  const _p1 = new Image(); _p1.src = X2D_ART_WEBP.closed;
+  const _p2 = new Image(); _p2.src = X2D_ART_WEBP.open;
+  const _pe = new Image(); _pe.src = X2D_ART_WEBP.chamberEmpty;
+  const _ph = new Image(); _ph.src = X2D_ART_WEBP.chamberHead;
+  X2D_ART_WEBP.chamberZ.forEach((u) => { const _pz = new Image(); _pz.src = u; });
 } catch (_) {}
 
 const CARD_CSS = `
@@ -980,7 +993,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
   _isPrintActive() {
     const prefix = this._config?.entity_prefix || PREFIX_DEFAULT;
     const pStat = String(this._hass?.states?.[`sensor.${prefix}_print_status`]?.state || "").toLowerCase();
-    return ["running", "pause", "paused", "prepare"].includes(pStat);
+    // Allow spool swaps while paused (e.g. mid-print filament runout); block while actively running/preparing
+    return ["running", "prepare", "slicing", "init"].includes(pStat);
   }
 
   async _handleAssign(spoolId, slotKey) {
@@ -1139,22 +1153,22 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
     const actTrayAttrs = st("active_tray")?.attributes || {};
     const actNoz = st("active_nozzle")?.state || "—";
     const pStat = (st("print_status")?.state || "").toLowerCase();
-    const isPrinting = ["running", "pause", "paused", "prepare"].includes(pStat);
+    const isPrinting = ["running", "prepare", "slicing", "init"].includes(pStat);
     const live = extractLivePrint(this._hass, p);
     const x2dSnap = readX2dSnapshot(this._hass, p);
     const doorOpen = x2dSnap.doorOpen;
 
     // Track finished print sitting on the build plate until door opens then closes
-    const PLATE_STORE = "bh_plate_occupied_v1";
-    const DOOR_OPENED_KEY = "bh_plate_door_opened_v1";
-    const CLEARED_KEY = "bh_plate_cleared_v1";
+    const PLATE_STORAGE_NAME = "bh_plate_occupied_v1";
+    const DOOR_OPENED_STORAGE_NAME = "bh_plate_door_opened_v1";
+    const CLEARED_STORAGE_NAME = "bh_plate_cleared_v1";
     let plateOccupied = false;
     let doorWasOpened = false;
     let plateCleared = false;
     try {
-      plateOccupied = localStorage.getItem(PLATE_STORE) === "1";
-      doorWasOpened = localStorage.getItem(DOOR_OPENED_KEY) === "1";
-      plateCleared = localStorage.getItem(CLEARED_KEY) === "1";
+      plateOccupied = localStorage.getItem(PLATE_STORAGE_NAME) === "1";
+      doorWasOpened = localStorage.getItem(DOOR_OPENED_STORAGE_NAME) === "1";
+      plateCleared = localStorage.getItem(CLEARED_STORAGE_NAME) === "1";
     } catch (_) {}
     if (live) {
       plateOccupied = true;
@@ -1185,9 +1199,9 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
         if (localStorage.getItem(key) !== val) localStorage.setItem(key, val);
       } catch (_) {}
     };
-    writeIfChanged(PLATE_STORE, plateOccupied ? "1" : "0");
-    writeIfChanged(DOOR_OPENED_KEY, doorWasOpened ? "1" : "0");
-    writeIfChanged(CLEARED_KEY, plateCleared ? "1" : "0");
+    writeIfChanged(PLATE_STORAGE_NAME, plateOccupied ? "1" : "0");
+    writeIfChanged(DOOR_OPENED_STORAGE_NAME, doorWasOpened ? "1" : "0");
+    writeIfChanged(CLEARED_STORAGE_NAME, plateCleared ? "1" : "0");
     this._prevDoorOpen = doorOpen;
     // 11E.2: prefer the server-persisted HA helper so a phone opened hours later (or a
     // second browser) sees the same bed state; the localStorage tracker above stays as
@@ -1198,15 +1212,23 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
     this._browserPlateOccupied = plateOccupied;
     this._plateOccupied = bedEntOk ? (bedEnt.state === "on" || Boolean(live)) : plateOccupied;
     try { this._chamber3dBeta = localStorage.getItem("bh_chamber_3d_beta_v1") === "1"; } catch (_) { this._chamber3dBeta = false; }
+    try { this._x2dVectorArt = localStorage.getItem("bh_x2d_vector_art_v1") === "1"; } catch (_) { this._x2dVectorArt = false; }
     const LAST_TASK_KEY = "bh_last_task_info_v1";
     const curTaskName = st("task_name")?.state || "";
     const curGcodeFile = st("gcode_filename")?.state || "";
     const curTrayColor = normHex(actTrayAttrs?.color) || "";
+    const prevTask = this._lastTaskInfo || (() => {
+      try { return JSON.parse(localStorage.getItem(LAST_TASK_KEY) || "null") || null; } catch (_) { return null; }
+    })();
     if (live && (curTaskName || curGcodeFile)) {
+      const sameTask = prevTask && prevTask.taskName && prevTask.taskName === curTaskName;
+      const keptCols = curTrayColor
+        ? [curTrayColor]
+        : (sameTask && Array.isArray(prevTask.filamentColors) && prevTask.filamentColors.length ? prevTask.filamentColors : []);
       const nextTask = {
         taskName: curTaskName,
         gcodeFile: curGcodeFile,
-        filamentColors: curTrayColor ? [curTrayColor] : [],
+        filamentColors: keptCols,
       };
       const nextJson = JSON.stringify(nextTask);
       this._lastTaskInfo = nextTask;
@@ -1215,10 +1237,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
         writeIfChanged(LAST_TASK_KEY, nextJson);
       }
     } else if (!this._lastTaskInfo) {
-      try {
-        const saved = JSON.parse(localStorage.getItem(LAST_TASK_KEY) || "null");
-        if (saved && (saved.taskName || saved.gcodeFile)) this._lastTaskInfo = saved;
-      } catch (_) {}
+      if (prevTask && (prevTask.taskName || prevTask.gcodeFile)) this._lastTaskInfo = prevTask;
       if (!this._lastTaskInfo && (curTaskName || curGcodeFile)) {
         this._lastTaskInfo = {
           taskName: curTaskName,
@@ -1240,7 +1259,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       bTemp: parseFloat(st("bed_temperature")?.state ?? ""),
       cTemp: parseFloat(st("chamber_temperature")?.state ?? ""),
       actNoz,
-      bedType: st("active_bed_type")?.state || st("bed_type")?.state || "—",
+      bedType: formatBedType(getLiveBedType(this._hass, p)) || "—",
       airduct: st("airduct_mode")?.state || "—",
     };
 
@@ -1367,8 +1386,9 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       bays: bays.map((b) => [b.label, b.pct, b.remG, b.primaryCol, b.isFeeding, b.syncConflict, b.syncStale, b.spoolId]),
       sel: this._selectedSlot,
       plate: [this._plateOccupied, this._bedFromServer],
-      // Redraw as the print grows: every layer for the real 3D model, every stage for the drawing
-      chamber: [this._chamberGen || 0, live ? (this._chamber3dBeta ? live.curLayer : Math.floor(live.progress / 100 * 6)) : null],
+      zGaugeMode: this._zGaugeMode || "mm",
+      // Redraw as the print grows: every layer for live 3D, every stage for the Benchy spritesheet
+      chamber: [this._chamberGen || 0, this._chamber3dBeta, this._x2dVectorArt, live ? (this._chamber3dBeta ? live.curLayer : Math.floor((live.progress / 100) * 6)) : null],
     });
     const sig = JSON.stringify({
       structSig,
@@ -1511,8 +1531,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
             ? `<text x="${(markX + 7.5).toFixed(1)}" y="${cy.toFixed(1)}" font-size="14" font-weight="800" fill="#94A3B8" text-anchor="middle" dominant-baseline="central">?</text>`
             : ""));
       return `
-        <g class="hw-inline-svg" style="pointer-events:none;">
-          <title>${escHtml(tip)}</title>
+        <g class="hw-inline-svg" style="pointer-events:none;" data-tip="${escHtml(tip)}">
           <rect x="${dotX.toFixed(1)}" y="${(cy - dotSize / 2).toFixed(1)}" width="${dotSize}" height="${dotSize}" rx="3" fill="${dotFill}" stroke="rgba(255,255,255,0.75)" stroke-width="1.5" stroke-dasharray="${dotDash}"/>
           <text x="${textX.toFixed(1)}" y="${cy.toFixed(1)}" font-size="16" font-weight="800" fill="${stateCls === "stale" ? "#CBD5E1" : "#F8FAFC"}" dominant-baseline="central" style="paint-order:stroke fill;stroke:rgba(0,0,0,0.85);stroke-width:3.5px;stroke-linejoin:round;letter-spacing:0.02em;">${escHtml(matTxt)}</text>
           ${markSvg}
@@ -1631,7 +1650,9 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       : live;
     const showFinishedPlate = demo ? (demo.phase === "finished") : (!live && this._plateOccupied);
     let live3dUrl = null;
+    let live3dHoldEmpty = false;
     if (demo) {
+      live3dHoldEmpty = demo.phase !== "error";
       live3dUrl = getLiveChamber3DPreview({
         hass: this._hass,
         printId: String(demo.id),
@@ -1663,45 +1684,156 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       }
     } else if (this._chamber3dBeta && (live || showFinishedPlate)) {
       const ti = this._lastTaskInfo || {};
+      // While a job is actively running, never fall back to localStorage's previous print name
+      // before sensor.task_name hydrates (prevents briefly flashing the previous print's 3D model).
+      const liveTaskName = live
+        ? ((live.name && live.name !== "Active Print") ? live.name : "")
+        : (ti.taskName || "");
       const activeCols = [];
       if (live?.trayColor) activeCols.push(live.trayColor);
       else if (Array.isArray(ti.filamentColors)) activeCols.push(...ti.filamentColors);
-      live3dUrl = getLiveChamber3DPreview({
+      live3dUrl = liveTaskName ? getLiveChamber3DPreview({
         hass: this._hass,
         printId: "live",
-        taskName: (live?.name && live.name !== "Active Print") ? live.name : (ti.taskName || ""),
-        gcodeFile: ti.gcodeFile || "",
+        taskName: liveTaskName,
+        gcodeFile: live ? (ti.taskName === liveTaskName ? (ti.gcodeFile || "") : "") : (ti.gcodeFile || ""),
         currentLayer: live?.curLayer || 0,
         totalLayers: live?.totLayer || 0,
         progress: live?.progress || 0,
         filamentColors: activeCols,
         isFinished: Boolean(showFinishedPlate),
         onReady: () => {
-          this._chamberGen = (this._chamberGen || 0) + 1; // model loaded: force a full redraw
+          this._chamberGen = (this._chamberGen || 0) + 1;
           this._lastSig = "";
           if (this._hass) this._render();
         },
-      });
+      }) : null;
+      if (!live3dUrl) {
+        // Never flash the Benchy spritesheet while 3D mode is enabled unless a fetch actually failed
+        const meta = liveTaskName ? getLiveChamber3DMeta("live", liveTaskName, ti.gcodeFile || "") : { failed: false };
+        live3dHoldEmpty = !meta.failed;
+      }
     }
+    const x2dArt = this._x2dVectorArt ? X2D_ART_SVG : X2D_ART_WEBP;
+    const live3dW = this._x2dVectorArt ? 442 : 470;
     const chamberBgLayer = live3dUrl
-      ? `<image href="${CHAMBER_EMPTY_URL}" x="290" y="708" width="442" height="588" preserveAspectRatio="none"/>
-                  <image id="x2d-anim-3d" href="${live3dUrl}" x="290" y="708" width="442" height="588" preserveAspectRatio="none"/>`
-      : `<image id="x2d-anim-z" href="${CHAMBER_Z_URLS[showFinishedPlate ? 5 : zStageIdx]}" x="290" y="708" width="442" height="588" preserveAspectRatio="none"/>`;
+      ? `<image href="${x2dArt.chamberEmpty}" x="290" y="708" width="${live3dW}" height="588" preserveAspectRatio="none"/>
+                  <image id="x2d-anim-3d" href="${live3dUrl}" x="290" y="708" width="${live3dW}" height="588" preserveAspectRatio="none"/>`
+      : (live3dHoldEmpty
+        ? `<image href="${x2dArt.chamberEmpty}" x="290" y="708" width="${live3dW}" height="588" preserveAspectRatio="none"/>`
+        : `<image id="x2d-anim-z" href="${x2dArt.chamberZ[showFinishedPlate ? 5 : zStageIdx]}" x="290" y="708" width="442" height="588" preserveAspectRatio="none"/>`);
+    // Build sleek, boxless etched Z-height / Layer gauge strictly inside the X2D's left frame pillar (x=220..266).
+    // Both mm and LYR modes share the EXACT same physical 0..256mm chamber bar, bed arrow, and target cap
+    // so toggling only swaps the labels/readouts and the arrow always stays aligned with the real build plate.
+    let zGaugeSvg = "";
+    if (effLive || showFinishedPlate) {
+      if (!this._zGaugeMode) {
+        try { this._zGaugeMode = localStorage.getItem("bh_z_gauge_mode_v1") === "layer" ? "layer" : "mm"; } catch (_) { this._zGaugeMode = "mm"; }
+      }
+      const zMode = this._zGaugeMode;
+      const tiForMeta = this._lastTaskInfo || {};
+      const gPid = demo ? String(demo.id) : "live";
+      const gTask = demo ? (demo.name || "") : (effLive ? ((effLive.name && effLive.name !== "Active Print") ? effLive.name : "") : (tiForMeta.taskName || ""));
+      const gFile = demo ? "" : (effLive ? (tiForMeta.taskName === gTask ? (tiForMeta.gcodeFile || "") : "") : (tiForMeta.gcodeFile || ""));
+      const meta = gTask ? getLiveChamber3DMeta(gPid, gTask, gFile) : { loaded: false };
+      const hasRealZ = Boolean(meta.loaded && Number(meta.maxZ) > 0);
+      const useMm = zMode === "mm" && hasRealZ;
+      const isPausedGauge = Boolean(effLive?.isPaused);
+      const accentCol = showFinishedPlate ? "#36E875" : (isPausedGauge ? "#FBBF24" : "#36E875");
+      const yTop = projectChamberBedSvgY(0);      // ~887 (nozzle tip plane)
+      const yBot = projectChamberBedSvgY(256);    // ~1217 (256mm chamber floor)
+      const railX = 247;
+      const railW = 5;
+      const pctVal = showFinishedPlate ? 100 : Math.min(100, Math.max(0, Math.round(Number(effLive?.progress) || 0)));
+      const totL = Number(effLive?.totLayer) || Number(meta.totalLayers) || 0;
+      const curL = showFinishedPlate ? totL : Math.min(totL || 999999, Math.max(0, Number(effLive?.curLayer) || Math.round((totL * pctVal) / 100)));
+      const halo = `paint-order="stroke" stroke="rgba(12,15,20,0.78)" stroke-width="2.6" stroke-linejoin="round"`;
+      const fontStack = `system-ui, -apple-system, sans-serif`;
+
+      if (hasRealZ) {
+        const maxZ = Math.min(256, Math.max(0.2, Number(meta.maxZ)));
+        // Use exact G-code Z when live-loaded; otherwise interpolate linearly from current layer so cached stale curZ never jumps.
+        const curZ = showFinishedPlate
+          ? maxZ
+          : Math.min(maxZ, Math.max(0,
+              (meta.loaded && !meta.cached && Number(meta.curZ) > 0)
+                ? Number(meta.curZ)
+                : (totL > 0 ? maxZ * (curL / totL) : maxZ * (pctVal / 100))
+            ));
+        const yCur = projectChamberBedSvgY(curZ);
+        const yMax = projectChamberBedSvgY(maxZ);
+        const fillH = Math.max(3, yCur - yTop);
+        const targetH = Math.max(3, yMax - yTop);
+        const isShort = maxZ < 36;
+        const fmtZ = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v)));
+        const showMaxLbl = useMm
+          ? ((yMax - yTop) > 22 && (yBot - yMax) > 20)
+          : (yMax - yTop) > 16;
+        const topPrimary = useMm ? `${fmtZ(curZ)}mm` : (totL > 0 ? `L${curL}` : `${pctVal}%`);
+        const topSecondary = useMm ? `of ${fmtZ(maxZ)}` : (totL > 0 ? `of ${totL}` : "");
+        // Keep text strictly inside the 46px matte left frame pillar (x=220..266) with margin on both sides.
+        const topFontSize = topPrimary.length >= 6 ? 11.5 : (topPrimary.length === 5 ? 12.5 : (topPrimary.length === 4 ? 13.5 : 14));
+        const capLbl = useMm ? fmtZ(maxZ) : (totL > 0 ? String(totL) : fmtZ(maxZ));
+        const shortBar = isShort ? `
+          <rect x="225" y="${(yTop - 13).toFixed(1)}" width="36" height="3.5" rx="1.5" fill="rgba(255,255,255,0.20)" pointer-events="none"/>
+          <rect x="225" y="${(yTop - 13).toFixed(1)}" width="${Math.max(2, (36 * pctVal) / 100).toFixed(1)}" height="3.5" rx="1.5" fill="${accentCol}" pointer-events="none"/>
+        ` : "";
+        const tipText = useMm
+          ? `${showFinishedPlate ? "Finished" : "Live"} Height · ${curZ.toFixed(1)} of ${maxZ.toFixed(1)} mm (${pctVal}%)\nScale: 0 mm (nozzle) to 256 mm (full bed)\n${totL > 0 ? `Layer ${curL} / ${totL}\n` : ""}Click to switch to Layer labels`
+          : `${showFinishedPlate ? "Finished" : "Live"} Layer · ${curL} of ${totL} (${pctVal}%)\nBar matches real build height (${curZ.toFixed(1)} / ${maxZ.toFixed(1)} mm)\nClick to switch to Height (mm) labels`;
+        zGaugeSvg = `
+                <g id="x2d-z-gauge" role="button" tabindex="0" aria-label="Toggle height or layer gauge" data-tip="${escHtml(tipText)}" style="cursor:pointer;pointer-events:all;opacity:${showFinishedPlate ? 0.80 : 1};font-variant-numeric:tabular-nums;" font-family="${fontStack}">
+                  <rect x="220" y="${(yTop - 48).toFixed(1)}" width="46" height="${(yBot - yTop + 60).toFixed(1)}" fill="rgba(0,0,0,0.001)" pointer-events="all"/>
+                  <text x="243" y="${(yTop - (isShort ? 31 : 27)).toFixed(1)}" font-size="${topFontSize}" font-weight="800" fill="#F8FAFC" text-anchor="middle" pointer-events="none" ${halo}>${escHtml(topPrimary)}</text>
+                  ${topSecondary ? `<text x="243" y="${(yTop - (isShort ? 18 : 13)).toFixed(1)}" font-size="10.5" font-weight="700" fill="#CBD5E1" text-anchor="middle" pointer-events="none" ${halo}>${escHtml(topSecondary)}</text>` : ""}
+                  ${shortBar}
+                  <text x="243" y="${(yTop + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#CBD5E1" text-anchor="end" pointer-events="none" ${halo}>0</text>
+                  ${showMaxLbl ? `<text x="243" y="${(yMax + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#F1F5F9" text-anchor="end" pointer-events="none" ${halo}>${escHtml(capLbl)}</text>` : ""}
+                  ${useMm ? `<text x="243" y="${(yBot + 4).toFixed(1)}" font-size="10" font-weight="700" fill="#94A3B8" text-anchor="end" pointer-events="none" ${halo}>256</text>` : ""}
+                  <rect x="${railX}" y="${yTop.toFixed(1)}" width="${railW}" height="${(yBot - yTop).toFixed(1)}" rx="2" fill="rgba(255,255,255,0.16)" pointer-events="none"/>
+                  <rect x="${railX}" y="${yTop.toFixed(1)}" width="${railW}" height="${targetH.toFixed(1)}" rx="2" fill="rgba(226,232,240,0.22)" stroke="rgba(226,232,240,0.56)" stroke-width="0.9" stroke-dasharray="2 2" pointer-events="none"/>
+                  <line x1="244" y1="${yMax.toFixed(1)}" x2="256" y2="${yMax.toFixed(1)}" stroke="rgba(226,232,240,0.88)" stroke-width="1.5" pointer-events="none"/>
+                  <rect x="${railX}" y="${yTop.toFixed(1)}" width="${railW}" height="${fillH.toFixed(1)}" rx="2" fill="${accentCol}" pointer-events="none"/>
+                  <polygon points="253,${yCur.toFixed(1)} 262,${(yCur - 5).toFixed(1)} 262,${(yCur + 5).toFixed(1)}" fill="${accentCol}" pointer-events="none"/>
+                </g>`;
+      } else {
+        // Fallback before G-code loads: clear full-rail layer readout until real Z bounds arrive
+        const fillH = Math.max(3, ((yBot - yTop) * pctVal) / 100);
+        const yCur = yTop + fillH;
+        const topMain = totL > 0 ? `L${curL}` : `${pctVal}%`;
+        const topSub = totL > 0 ? `of ${totL}` : "";
+        const topFontSize = topMain.length >= 6 ? 11.5 : (topMain.length === 5 ? 12.5 : (topMain.length === 4 ? 13.5 : 14));
+        const tipText = `${showFinishedPlate ? "Finished" : "Live"} Layer Progress · ${pctVal}%${totL > 0 ? `\nLayer ${curL} of ${totL}` : ""}\nHeight (mm) unlocks once 3D G-code finishes loading`;
+        zGaugeSvg = `
+                <g id="x2d-z-gauge" role="button" tabindex="0" aria-label="Toggle height or layer gauge" data-tip="${escHtml(tipText)}" style="cursor:pointer;pointer-events:all;opacity:${showFinishedPlate ? 0.80 : 1};font-variant-numeric:tabular-nums;" font-family="${fontStack}">
+                  <rect x="220" y="${(yTop - 48).toFixed(1)}" width="46" height="${(yBot - yTop + 60).toFixed(1)}" fill="rgba(0,0,0,0.001)" pointer-events="all"/>
+                  <text x="243" y="${(yTop - (topSub ? 27 : 15)).toFixed(1)}" font-size="${topFontSize}" font-weight="800" fill="#F8FAFC" text-anchor="middle" pointer-events="none" ${halo}>${escHtml(topMain)}</text>
+                  ${topSub ? `<text x="243" y="${(yTop - 13).toFixed(1)}" font-size="10.5" font-weight="700" fill="#CBD5E1" text-anchor="middle" pointer-events="none" ${halo}>${escHtml(topSub)}</text>` : ""}
+                  <text x="243" y="${(yTop + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#CBD5E1" text-anchor="end" pointer-events="none" ${halo}>0</text>
+                  <text x="243" y="${(yBot + 4).toFixed(1)}" font-size="10" font-weight="700" fill="#94A3B8" text-anchor="end" pointer-events="none" ${halo}>${totL > 0 ? totL : "100"}</text>
+                  <rect x="${railX}" y="${yTop.toFixed(1)}" width="${railW}" height="${(yBot - yTop).toFixed(1)}" rx="2" fill="rgba(255,255,255,0.16)" pointer-events="none"/>
+                  <rect x="${railX}" y="${yTop.toFixed(1)}" width="${railW}" height="${fillH.toFixed(1)}" rx="2" fill="${accentCol}" pointer-events="none"/>
+                  <polygon points="253,${yCur.toFixed(1)} 262,${(yCur - 5).toFixed(1)} 262,${(yCur + 5).toFixed(1)}" fill="${accentCol}" pointer-events="none"/>
+                </g>`;
+      }
+    }
     const animChamberSvg = effLive ? `
                 <!-- Live real-layer 3D model (or Benchy fallback) + animated XY printhead -->
                 <g id="x2d-anim-chamber" clip-path="url(#x2d-chamber-clip)" style="pointer-events:none;">
                   ${chamberBgLayer}
                   <g class="x2d-head-runner${effLive.isPaused ? " paused" : ""}" style="animation-delay:-${sweepPhaseSec}s;">
-                    <image href="${CHAMBER_HEAD_URL}" x="464" y="716" width="106" height="171" preserveAspectRatio="none"/>
+                    <image href="${x2dArt.chamberHead}" x="464" y="716" width="106" height="171" preserveAspectRatio="none"/>
                   </g>
-                </g>` : (showFinishedPlate ? `
+                </g>
+                ${zGaugeSvg}` : (showFinishedPlate ? `
                 <!-- Finished print resting on lowered build plate until door opens and closes -->
                 <g id="x2d-anim-chamber" clip-path="url(#x2d-chamber-clip)" style="pointer-events:none;">
                   ${chamberBgLayer}
                   <g style="transform:translateX(-104px);">
-                    <image href="${CHAMBER_HEAD_URL}" x="464" y="716" width="106" height="171" preserveAspectRatio="none"/>
+                    <image href="${x2dArt.chamberHead}" x="464" y="716" width="106" height="171" preserveAspectRatio="none"/>
                   </g>
-                </g>` : "");
+                </g>
+                ${zGaugeSvg}` : "");
 
     const camDotColor = printerState.camOn ? "#36E875" : "#64748B";
 
@@ -1735,7 +1867,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
             ${conflictBays.map((b) => `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--bh-warn-fg);font-weight:700;">
-                  ${b.hwColor && b.spColor ? `<span style="display:inline-flex;border:1px solid rgba(128,128,128,0.5);border-radius:3px;overflow:hidden;flex-shrink:0;" title="Left: X2D (${escHtml(b.hwColor)}) · Right: Spoolman (${escHtml(b.spColor)})"><span style="width:8px;height:12px;background:${b.hwColor};"></span><span style="width:8px;height:12px;background:${b.spColor};"></span></span>` : ""}
+                  ${b.hwColor && b.spColor ? `<span style="display:inline-flex;border:1px solid rgba(128,128,128,0.5);border-radius:3px;overflow:hidden;flex-shrink:0;" data-tip="Left: X2D (${escHtml(b.hwColor)}) · Right: Spoolman (${escHtml(b.spColor)})"><span style="width:8px;height:12px;background:${b.hwColor};"></span><span style="width:8px;height:12px;background:${b.spColor};"></span></span>` : ""}
                   <span style="overflow:hidden;white-space:normal;overflow-wrap:anywhere;">${mdiIcon("mdi:alert-outline", 13)} <b>${escHtml(b.title)}:</b> ${escHtml(b.syncConflict)}</span>
                 </span>
                 <button type="button" class="pill-btn btn-fix-slot" data-fix-slot="${escHtml(b.key)}" style="height:21px;padding:0 8px;font-size:10.5px;cursor:pointer;flex-shrink:0;">Fix ${escHtml(b.title)}</button>
@@ -1756,7 +1888,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
           </div>
         ` : ""}
         <div class="hero-layout ${this._shelfOpen ? "shelf-open" : ""} ${this._sharedShelfOpen ? "shared-shelf-open" : ""}">
-          <button type="button" class="shelf-rail-btn" id="btn-shelf-rail" title="${this._shelfOpen ? "Close Spool Shelf &amp; AMS Lid" : "Open Spool Shelf &amp; AMS Lid"}" aria-label="${this._shelfOpen ? "Close Spool Shelf" : "Open Spool Shelf"}">
+          <button type="button" class="shelf-rail-btn" id="btn-shelf-rail" data-tip="${this._shelfOpen ? "Close Spool Shelf &amp; AMS Lid" : "Open Spool Shelf &amp; AMS Lid"}" aria-label="${this._shelfOpen ? "Close Spool Shelf" : "Open Spool Shelf"}">
             <span class="shelf-rail-lbl">${this._shelfOpen ? "Close Spool Shelf" : "Open Spool Shelf"}</span>
           </button>
           <aside class="shelf-drawer" id="ams-shelf-drawer" aria-label="Spool Shelf">
@@ -1778,7 +1910,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
                     <stop offset="100%" stop-color="#000000" stop-opacity="0.50"/>
                   </linearGradient>
                   <clipPath id="x2d-chamber-clip">
-                    <rect x="290" y="708" width="442" height="588" rx="4"/>
+                    <rect x="290" y="708" width="${this._x2dVectorArt ? 442 : 470}" height="588" rx="4"/>
                   </clipPath>
                   <linearGradient id="x2d-flange-metal" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stop-color="#8b95a5"/>
@@ -1787,8 +1919,8 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
                     <stop offset="100%" stop-color="#525b68"/>
                   </linearGradient>
                 </defs>
-                <image id="x2d-img-closed" href="${X2D_CLOSED_IMG_URL}" x="0" y="0" width="1050" height="1400" preserveAspectRatio="none" style="pointer-events:none;"/>
-                <image id="x2d-img-open" href="${X2D_OPEN_IMG_URL}" x="0" y="0" width="1050" height="1400" preserveAspectRatio="none" style="pointer-events:none;"/>
+                <image id="x2d-img-closed" href="${x2dArt.closed}" x="0" y="0" width="1050" height="1400" preserveAspectRatio="none" style="pointer-events:none;"/>
+                <image id="x2d-img-open" href="${x2dArt.open}" x="0" y="0" width="1050" height="1400" preserveAspectRatio="none" style="pointer-events:none;"/>
                 ${animChamberSvg}
 
                 <!-- AMS 2 Pro Lid Toggle Hotspot (toggles Spool Shelf + Lid together) -->
@@ -1884,7 +2016,7 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
     this.shadowRoot.getElementById("btn-demo-pick")?.addEventListener("click", async (ev) => {
       ev.stopPropagation();
       const btn = ev.currentTarget;
-      let opts = [{ value: "84", label: "#84 · Desk Cable Clip", meta: { id: "84", name: "Desk Cable Clip", colors: ["#F98C36"] } }];
+      let opts = [{ value: "84", label: "#84 · Freedom Chopsticks", meta: { id: "84", name: "Freedom Chopsticks", colors: ["#F98C36"] } }];
       try {
         const tl = await loadPrintTimeline();
         const prints = (tl?.prints || []).slice().reverse().slice(0, 20);
@@ -1917,6 +2049,24 @@ export class BambuAmsGraphicCard extends BambuBaseCard {
       this._hideTooltip();
       openCameraModal(this._hass, p);
     });
+    const zGaugeEl = this.shadowRoot.getElementById("x2d-z-gauge");
+    if (zGaugeEl) {
+      const toggleZGauge = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const cur = this._zGaugeMode === "layer" ? "layer" : "mm";
+        this._zGaugeMode = cur === "mm" ? "layer" : "mm";
+        try { localStorage.setItem("bh_z_gauge_mode_v1", this._zGaugeMode); } catch (_) {}
+        this._lastSig = "";
+        if (this._hass) this._render();
+      };
+      zGaugeEl.addEventListener("click", toggleZGauge);
+      zGaugeEl.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          toggleZGauge(ev);
+        }
+      });
+    }
 
     const screenEl = this.shadowRoot.getElementById("x2d-screen-trigger");
     if (screenEl) {

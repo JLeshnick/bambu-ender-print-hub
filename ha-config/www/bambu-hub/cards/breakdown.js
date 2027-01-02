@@ -1,5 +1,6 @@
 import { activityHeatmap, reliabilityMatrix, costSummary, spoolUsage, colorWaffle } from "../core/charts.js";
 import { colorFamily } from "../core/color.js";
+import { buildPlateIconSvg } from "../core/hardware-icons.js";
 import { BambuBaseCard } from "../core/base-card.js";
 import {
   detectMaterial,
@@ -162,7 +163,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
     super.disconnectedCallback();
   }
   _computeStatsFromPrints(prints) {
-    const tagMap = {}, filMap = {}, matMap = {}, nozMap = {};
+    const tagMap = {}, filMap = {}, matMap = {}, nozMap = {}, plateMap = {};
     const durBuckets = [
       { label: "< 30m", prints: 0 },
       { label: "30m – 2h", prints: 0 },
@@ -237,7 +238,35 @@ export class BambuBreakdownCard extends BambuBaseCard {
         const ne = nozMap[k] || (nozMap[k] = { nozzle: k, prints: 0, grams: 0, hours: 0 });
         ne.prints += 1; ne.grams += (rg > 0 ? rg : (lg > 0 ? 0 : g)); ne.hours += h;
       }
+      const bedName = String(pr.bed || "").trim();
+      if (bedName) {
+        const pk = pr.plate_id != null ? `id:${pr.plate_id}` : `nm:${bedName.toLowerCase()}`;
+        const pe = plateMap[pk] || (plateMap[pk] = {
+          name: bedName,
+          style: pr.plate_style || "",
+          color: pr.plate_color || "",
+          printer_id: pr.printer_id || "x2d",
+          prints: 0, ok: 0, fail: 0, cancel: 0, hours: 0,
+        });
+        pe.prints += 1;
+        if (ok) pe.ok += 1;
+        else if (isCanc) pe.cancel += 1;
+        else pe.fail += 1;
+        pe.hours += h;
+      }
     }
+    const plates = Object.values(plateMap).map((v) => ({
+      name: v.name,
+      style: v.style,
+      color: v.color,
+      printer_id: v.printer_id,
+      prints: v.prints,
+      ok: v.ok,
+      fail: v.fail,
+      cancel: v.cancel,
+      hours: Math.round(v.hours * 10) / 10,
+      rate: (v.ok + v.fail) ? Math.round((1000 * v.ok) / (v.ok + v.fail)) / 10 : null,
+    })).sort((a, b) => (b.prints - a.prints) || (b.hours - a.hours));
     const tagStats = Object.values(tagMap).map((v) => ({
       tag: v.tag, prints: v.prints,
       success_rate: (v.ok + v.fail) ? Math.round((1000 * v.ok) / (v.ok + v.fail)) / 10 : null,
@@ -257,7 +286,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
     const nozs = Object.values(nozMap).map((v) => ({
       nozzle: v.nozzle, prints: v.prints, grams: Math.round(v.grams * 10) / 10, hours: Math.round(v.hours * 10) / 10,
     })).sort((a, b) => b.grams - a.grams);
-    return { tagStats, fils, mats, durs: durBuckets, nozs, totG: Math.round(totG * 10) / 10, totP: prints.length };
+    return { tagStats, fils, mats, durs: durBuckets, nozs, plates, totG: Math.round(totG * 10) / 10, totP: prints.length };
   }
   async _refreshLiveTags(force = false) {
     try {
@@ -293,6 +322,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
     let mats = a.material_stats || [];
     let durs = a.duration_buckets || [];
     let nozs = a.nozzle_usage || [];
+    let plates = [];
     let tagStats = (this._liveTagStats && this._liveTagStats.length) ? this._liveTagStats : (a.tag_stats || []);
     let dispPrints = Number(s.state || 0);
     let dispGrams = Number(a.total_grams || 0);
@@ -313,6 +343,7 @@ export class BambuBreakdownCard extends BambuBaseCard {
       mats = comp.mats;
       durs = comp.durs;
       nozs = comp.nozs;
+      plates = comp.plates || [];
       tagStats = comp.tagStats;
       dispPrints = comp.totP;
       dispGrams = comp.totG;
@@ -529,6 +560,23 @@ export class BambuBreakdownCard extends BambuBaseCard {
                 </div>
               `;
             }).join("")}
+
+            ${(() => {
+              if (!plates.length) return "";
+              const maxP = Math.max(1, ...plates.map((pl) => pl.prints));
+              return `<div class="col-t" style="margin-top:8px;">Build Plate Usage &amp; Reliability</div>
+                ${plates.map((pl) => {
+                  const w = Math.round((pl.prints / maxP) * 100);
+                  const rateTxt = pl.rate === null ? "n/a" : `${pl.rate}% ok`;
+                  return `<div class="bar-item" data-tip="${escHtml(pl.name)}\n${pl.prints} prints · ${pl.hours} h\n${pl.ok} ok · ${pl.fail} failed · ${pl.cancel} cancelled">
+                    <div class="bar-top">
+                      <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;">${buildPlateIconSvg(pl.style, { size: 16, name: pl.name, printerId: pl.printer_id, accentColor: pl.color })}<b style="overflow:visible;white-space:normal;overflow-wrap:anywhere;">${escHtml(pl.name)}</b></span>
+                      <span style="color:var(--secondary-text-color, #8B939F);white-space:nowrap;">${pl.prints}p · ${pl.hours}h · ${escHtml(rateTxt)}</span>
+                    </div>
+                    <div class="bar-track"><div class="bar-fill" style="width:${w}%;background:#38BDF8;"></div></div>
+                  </div>`;
+                }).join("")}`;
+            })()}
 
             ${(() => {
               // A.2: reliability by material (success rate excludes cancels)

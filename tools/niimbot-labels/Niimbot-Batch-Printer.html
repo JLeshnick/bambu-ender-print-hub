@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Niimbot Batch Printer · Bambu Studio UI</title>
+<style>
+  :root {
+    --radius: 4px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+  }
+
+  /* Dark mode — exact Bambu Studio Dark tokens from bambu_dark.yaml */
+  [data-theme="dark"] {
+    --bg: #0E1013;
+    --surface-1: #15181D;
+    --surface-2: #1A1E24;
+    --surface-hover: rgba(255, 255, 255, 0.05);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text: #EEF2F6;
+    --muted: #8B939F;
+    --subtle: #646D7A;
+    --accent: #00AE42;
+    --accent-text: #36E875;
+    --accent-bg: rgba(0, 174, 66, 0.14);
+    --accent-bd: rgba(0, 174, 66, 0.42);
+    --info: #3B82F6;
+    --info-bg: rgba(59, 130, 246, 0.14);
+    --info-bd: rgba(59, 130, 246, 0.42);
+    --err: #EF4444;
+    --err-text: #FCA5A5;
+    --err-bg: rgba(239, 68, 68, 0.14);
+    --err-bd: rgba(239, 68, 68, 0.42);
+    --term-bg: #0B0D10;
+    --menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Light mode — exact Bambu Studio Light tokens from bambu_dark.yaml */
+  [data-theme="light"] {
+    --bg: #EEF2F6;
+    --surface-1: #FFFFFF;
+    --surface-2: #F8FAFC;
+    --surface-hover: rgba(15, 23, 42, 0.05);
+    --border: rgba(15, 23, 42, 0.13);
+    --border-strong: rgba(15, 23, 42, 0.25);
+    --text: #0F172A;
+    --muted: #475569;
+    --subtle: #64748B;
+    --accent: #009E3C;
+    --accent-text: #007A2E;
+    --accent-bg: rgba(0, 158, 60, 0.12);
+    --accent-bd: rgba(0, 158, 60, 0.40);
+    --info: #2563EB;
+    --info-bg: rgba(37, 99, 235, 0.11);
+    --info-bd: rgba(37, 99, 235, 0.36);
+    --err: #DC2626;
+    --err-text: #991B1B;
+    --err-bg: rgba(220, 38, 38, 0.11);
+    --err-bd: rgba(220, 38, 38, 0.36);
+    --term-bg: #F1F5F9;
+    --menu-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  /* Top header strip — matches HA dashboard header */
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    height: 52px;
+    display: flex; align-items: center; gap: 14px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: var(--radius);
+    background: var(--accent-bg); border: 1px solid var(--accent-bd);
+    display: grid; place-items: center; color: var(--accent-text); flex-shrink: 0;
+  }
+  .brand-title { font-size: 14px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; }
+  .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spacer { flex: 1; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 26px; padding: 0 10px;
+    border-radius: var(--radius);
+    font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    white-space: nowrap;
+  }
+  .chip.ok { color: var(--accent-text); background: var(--accent-bg); border-color: var(--accent-bd); }
+  .chip.err { color: var(--err-text); background: var(--err-bg); border-color: var(--err-bd); }
+  .chip .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 16px 20px 32px; display: flex; flex-direction: column; gap: 12px; }
+
+  /* Card primitive */
+  .card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .card-head {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .card-title {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--muted);
+  }
+  .card-body { padding: 12px 14px; }
+
+  /* KPI Strip — matches Analytics / Print Log header metrics */
+  .kpis {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+  }
+  .kpi-label {
+    font-size: 10.5px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--muted); margin-bottom: 3px;
+  }
+  .kpi-val {
+    font-size: 20px; font-weight: 600; line-height: 1.2;
+    font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+  }
+  .kpi-val.accent { color: var(--accent-text); }
+  .kpi-sub { font-size: 11px; color: var(--subtle); margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  /* Controls & buttons — sharp 4px industrial styling */
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  .sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+
+  button, .file-btn {
+    font-family: var(--sans);
+    height: 32px; padding: 0 12px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
+    cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  button:hover:not(:disabled), .file-btn:hover { background: var(--surface-hover); border-color: var(--muted); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button svg, .file-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  .btn-primary {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); border-color: var(--accent); }
+  .btn-abort {
+    background: var(--err-bg); border-color: var(--err-bd); color: var(--err-text);
+  }
+  .btn-abort:hover:not(:disabled) { background: var(--err); border-color: var(--err); color: #fff; }
+  .btn-ghost {
+    background: transparent; border-color: var(--border); color: var(--muted); height: 28px; padding: 0 9px; font-size: 11.5px;
+  }
+  .btn-ghost:hover:not(:disabled) { color: var(--text); background: var(--surface-hover); }
+  .icon-btn { width: 30px; height: 30px; padding: 0; justify-content: center; border-color: var(--border); }
+
+  /* Inline field */
+  .field {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--muted);
+  }
+  input[type="number"] {
+    font-family: var(--sans);
+    height: 32px; width: 62px; padding: 0 8px;
+    background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    font-size: 12px; font-variant-numeric: tabular-nums;
+  }
+  input[type="number"]:focus { outline: none; border-color: var(--accent); }
+
+  /* Custom dropdown menu (no native <select>) */
+  .dd { position: relative; display: inline-block; }
+  .dd-trigger {
+    height: 32px; min-width: 248px; padding: 0 10px;
+    background: var(--surface-2); border: 1px solid var(--border-strong);
+    border-radius: var(--radius); color: var(--text);
+    font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 10px;
+    cursor: pointer;
+  }
+  .dd-trigger:hover { border-color: var(--muted); }
+  .dd-menu {
+    display: none; position: absolute; left: 0; top: calc(100% + 4px);
+    min-width: 100%; z-index: 40;
+    background: var(--surface-1); border: 1px solid var(--border-strong);
+    border-radius: var(--radius); box-shadow: var(--menu-shadow);
+    padding: 4px;
+  }
+  .dd.open .dd-menu { display: block; }
+  .dd-opt {
+    padding: 7px 9px; border-radius: 3px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 1px;
+  }
+  .dd-opt:hover { background: var(--surface-hover); }
+  .dd-opt.sel { background: var(--accent-bg); color: var(--accent-text); }
+  .dd-opt-title { font-size: 12px; font-weight: 600; }
+  .dd-opt-sub { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .dd-opt.sel .dd-opt-sub { color: var(--accent-text); opacity: 0.85; }
+
+  /* Progress strip */
+  .prog-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums;
+  }
+  .prog-track { height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+  .prog-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.18s ease; }
+
+  /* Monospace activity log */
+  .log {
+    font-family: var(--mono); font-size: 11px; line-height: 1.55;
+    background: var(--term-bg); color: var(--muted);
+    border-top: 1px solid var(--border);
+    padding: 9px 14px; max-height: 122px; overflow-y: auto;
+    white-space: pre-wrap; font-variant-numeric: tabular-nums;
+  }
+  .log .ok { color: var(--accent-text); }
+  .log .err { color: var(--err-text); }
+  .log-wrap.collapsed .log { display: none; }
+
+  /* Dropzone */
+  .drop {
+    border: 1px dashed var(--border-strong); border-radius: var(--radius);
+    padding: 36px 20px; text-align: center; color: var(--muted);
+    background: var(--surface-2); transition: border-color 0.15s, background 0.15s;
+  }
+  .drop.drag { border-color: var(--accent); background: var(--accent-bg); color: var(--text); }
+  .drop strong { color: var(--text); }
+  .drop code { font-family: var(--mono); font-size: 11.5px; padding: 1px 5px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 3px; }
+
+  /* Label grid */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 10px;
+  }
+  .item {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px;
+    display: flex; flex-direction: column; gap: 7px;
+    transition: border-color 0.12s;
+  }
+  .item:hover { border-color: var(--border-strong); }
+  .item.active { border-color: var(--info); box-shadow: inset 0 2px 0 var(--info); }
+  .item.done { border-color: var(--accent-bd); box-shadow: inset 0 2px 0 var(--accent); }
+  .item.err { border-color: var(--err-bd); box-shadow: inset 0 2px 0 var(--err); }
+  .item-preview {
+    background: #ffffff; border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 2px; overflow: hidden;
+  }
+  .item-preview img { width: 100%; height: auto; display: block; }
+  .item-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .item label {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; font-weight: 600; font-family: var(--mono);
+    cursor: pointer; user-select: none; min-width: 0;
+  }
+  .item label input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; cursor: pointer; }
+  .badge {
+    font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+    padding: 2px 6px; border-radius: 3px; border: 1px solid transparent;
+  }
+  .badge.done { color: var(--accent-text); background: var(--accent-bg); border-color: var(--accent-bd); }
+  .badge.active { color: #60A5FA; background: var(--info-bg); border-color: var(--info-bd); }
+  .badge.err { color: var(--err-text); background: var(--err-bg); border-color: var(--err-bd); }
+
+  @media (max-width: 720px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .brand-sub { display: none; }
+    .dd-trigger { min-width: 200px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">
+        <path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M6 14h12v7H6z"/>
+      </svg>
+    </div>
+    <div>
+      <div class="brand-title">Niimbot Batch Printer</div>
+      <div class="brand-sub">Offline Web Bluetooth · Spoolman Thermal Queue</div>
+    </div>
+  </div>
+  <span class="spacer"></span>
+  <span id="connChip" class="chip"><span class="dot"></span><span id="connText">DISCONNECTED</span></span>
+  <button id="themeToggle" class="icon-btn" title="Toggle light / dark theme" aria-label="Toggle light or dark theme">
+    <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+    </svg>
+  </button>
+</header>
+
+<main class="wrap">
+  <!-- KPI Metrics Strip -->
+  <section class="kpis" aria-label="Batch summary">
+    <div class="kpi">
+      <div class="kpi-label">Loaded</div>
+      <div class="kpi-val" id="kpiLoaded">0</div>
+      <div class="kpi-sub">PNG label files</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Queued</div>
+      <div class="kpi-val" id="kpiQueued">0</div>
+      <div class="kpi-sub">selected to print</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Printed</div>
+      <div class="kpi-val accent" id="kpiDone">0</div>
+      <div class="kpi-sub" id="kpiDoneSub">verified by firmware</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Avg Speed</div>
+      <div class="kpi-val" id="kpiSpeed">—</div>
+      <div class="kpi-sub" id="kpiCanvas">320×96 px · dir=left</div>
+    </div>
+  </section>
+
+  <!-- Control Deck -->
+  <section class="card">
+    <div class="card-head">
+      <span class="card-title">Printer &amp; Job Controls</span>
+      <span class="spacer"></span>
+      <span id="metaLine" style="font-size:11px;color:var(--subtle);font-family:var(--mono);">niimbluelib local · 203 DPI</span>
+    </div>
+    <div class="card-body">
+      <div class="toolbar">
+        <button id="btnConnect">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.5 6.5l11 11L12 23V1l5.5 5.5-11 11"/></svg>
+          Connect Printer
+        </button>
+        <label class="file-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4H3v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+          Load PNGs
+          <input id="fileInput" type="file" accept="image/png" multiple hidden />
+        </label>
+
+        <div class="sep"></div>
+
+        <!-- Custom Select Dropdown (matches HA dashboard convention) -->
+        <div class="dd" id="presetDD">
+          <button type="button" class="dd-trigger" id="presetTrigger" aria-haspopup="listbox" aria-expanded="false">
+            <span id="presetLabel">D11 / D110 · 40×12 mm</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="dd-menu" role="listbox" id="presetMenu">
+            <div class="dd-opt sel" data-val="320x96" data-label="D11 / D110 · 40×12 mm">
+              <span class="dd-opt-title">D11 / D110 · 40×12 mm</span>
+              <span class="dd-opt-sub">320×96 px · compact horizontal roll</span>
+            </div>
+            <div class="dd-opt" data-val="384x240" data-label="B1 Stock · 48×30 mm">
+              <span class="dd-opt-title">B1 Stock · 48×30 mm</span>
+              <span class="dd-opt-sub">384×240 px · stock 50×30 mm roll</span>
+            </div>
+            <div class="dd-opt" data-val="320x240" data-label="B1 / B21 · 40×30 mm">
+              <span class="dd-opt-title">B1 / B21 · 40×30 mm</span>
+              <span class="dd-opt-sub">320×240 px · medium roll</span>
+            </div>
+            <div class="dd-opt" data-val="384x160" data-label="B1 / B21 · 50×20 mm">
+              <span class="dd-opt-title">B1 / B21 · 50×20 mm</span>
+              <span class="dd-opt-sub">384×160 px · wide strip roll</span>
+            </div>
+          </div>
+        </div>
+
+        <label class="field">Density <input id="density" type="number" min="1" max="5" value="2" /></label>
+
+        <span class="spacer"></span>
+
+        <button id="btnPrint" class="btn-primary" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span id="btnPrintText">Print Selected (0)</span>
+        </button>
+        <button id="btnAbort" class="btn-abort" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12"/></svg>
+          Abort
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Progress & Activity Log -->
+  <section class="card log-wrap" id="logCard">
+    <div class="card-head">
+      <span class="card-title">Status &amp; Activity Log</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn-ghost" id="btnClearLog">Clear</button>
+      <button type="button" class="btn-ghost" id="btnToggleLog">Hide Log</button>
+    </div>
+    <div class="card-body">
+      <div class="prog-row">
+        <span id="statusText" style="color:var(--text);font-weight:500;">Load PNG labels from ~/Downloads/spool-labels/ or ~/Downloads/spool-labels-b1/</span>
+        <span id="progPct" style="color:var(--muted);">0%</span>
+      </div>
+      <div class="prog-track"><div id="bar" class="prog-fill"></div></div>
+    </div>
+    <div id="log" class="log">Ready. Open in Chrome or Edge and click Connect Printer.</div>
+  </section>
+
+  <!-- Queue Grid -->
+  <section class="card">
+    <div class="card-head">
+      <span class="card-title">Label Queue</span>
+      <div class="sep"></div>
+      <button type="button" class="btn-ghost" id="btnAll">Select All</button>
+      <button type="button" class="btn-ghost" id="btnNone">Select None</button>
+      <div class="sep"></div>
+      <label class="field" style="text-transform:none;font-size:11.5px;">From # <input id="fromId" type="number" min="1" placeholder="45" style="height:28px;width:58px;" /></label>
+      <button type="button" class="btn-ghost" id="btnFrom">Select ≥</button>
+      <span class="spacer"></span>
+      <span id="queueMeta" style="font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;">0 labels</span>
+    </div>
+    <div class="card-body">
+      <div id="dropZone" class="drop">
+        <strong>Drop <code>spool-*.png</code> files here</strong> or click <strong>Load PNGs</strong> above.<br>
+        <span style="font-size:11.5px;"><code>_preview_sheet.png</code> is skipped automatically.</span>
+      </div>
+      <div id="grid" class="grid"></div>
+    </div>
+  </section>
+</main>
+
+<script src="./niimbluelib.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+
+let client = null;
+let connected = false;
+let taskType = null;
+let printDir = "left";
+let selectedPreset = "320x96";
+let items = [];
+let printing = false;
+let abortRequested = false;
+let timings = [];
+
+// Theme toggle (persisted)
+const savedTheme = localStorage.getItem("niimbot_theme");
+if (savedTheme === "light" || savedTheme === "dark") {
+  document.documentElement.dataset.theme = savedTheme;
+}
+$("themeToggle").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem("niimbot_theme", next);
+});
+
+// Custom dropdown logic
+const dd = $("presetDD");
+$("presetTrigger").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const open = dd.classList.toggle("open");
+  $("presetTrigger").setAttribute("aria-expanded", String(open));
+});
+document.addEventListener("click", () => {
+  dd.classList.remove("open");
+  $("presetTrigger").setAttribute("aria-expanded", "false");
+});
+$("presetMenu").addEventListener("click", (e) => {
+  const opt = e.target.closest(".dd-opt");
+  if (!opt) return;
+  setPreset(opt.dataset.val);
+  dd.classList.remove("open");
+  $("presetTrigger").setAttribute("aria-expanded", "false");
+});
+
+function setPreset(val) {
+  selectedPreset = val;
+  document.querySelectorAll("#presetMenu .dd-opt").forEach((el) => {
+    const match = el.dataset.val === val;
+    el.classList.toggle("sel", match);
+    if (match) $("presetLabel").textContent = el.dataset.label;
+  });
+  updateMeta();
+}
+
+function getCanvasSize() {
+  const [w, h] = selectedPreset.split("x").map((n) => parseInt(n, 10));
+  return { w, h };
+}
+
+function updateMeta() {
+  const { w, h } = getCanvasSize();
+  $("kpiCanvas").textContent = `${w}×${h} px · dir=${printDir}`;
+}
+
+function log(msg, cls = "") {
+  const el = $("log");
+  const ts = new Date().toLocaleTimeString();
+  const line = document.createElement("div");
+  if (cls) line.className = cls;
+  line.textContent = `[${ts}] ${msg}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function parseSpoolId(name) {
+  const m = name.match(/(\d+)/);
+  return m ? parseInt(m[1], 10) : NaN;
+}
+
+function updateKpis() {
+  const total = items.length;
+  const queued = items.filter((i) => i.checked).length;
+  const done = items.filter((i) => i.done).length;
+  $("kpiLoaded").textContent = total;
+  $("kpiQueued").textContent = queued;
+  $("kpiDone").textContent = done;
+  $("queueMeta").textContent = `${queued} / ${total} selected`;
+  if (timings.length) {
+    const avg = timings.reduce((a, b) => a + b, 0) / timings.length;
+    $("kpiSpeed").textContent = `${avg.toFixed(1)}s`;
+  } else {
+    $("kpiSpeed").textContent = "—";
+  }
+  $("btnPrintText").textContent = `Print Selected (${queued})`;
+  $("btnPrint").disabled = printing || !connected || queued === 0;
+  $("btnAbort").disabled = !printing;
+  $("btnConnect").disabled = printing;
+}
+
+function setCardState(it, state) {
+  if (!it.el) return;
+  it.el.classList.remove("active", "done", "err");
+  if (state) it.el.classList.add(state);
+  if (it.badge) {
+    it.badge.className = "badge" + (state ? " " + state : "");
+    it.badge.textContent = state === "done" ? "Printed" : state === "active" ? "Printing" : state === "err" ? "Failed" : "";
+    it.badge.style.display = state ? "inline-block" : "none";
+  }
+}
+
+function renderGrid() {
+  const grid = $("grid");
+  grid.innerHTML = "";
+  $("dropZone").style.display = items.length ? "none" : "block";
+  for (const it of items) {
+    const div = document.createElement("div");
+    div.className = "item";
+    const preview = document.createElement("div");
+    preview.className = "item-preview";
+    const img = document.createElement("img");
+    img.src = it.dataUrl;
+    preview.appendChild(img);
+
+    const foot = document.createElement("div");
+    foot.className = "item-foot";
+    const lbl = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = it.checked;
+    cb.addEventListener("change", () => { it.checked = cb.checked; updateKpis(); });
+    const span = document.createElement("span");
+    span.textContent = it.name;
+    lbl.appendChild(cb);
+    lbl.appendChild(span);
+
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.style.display = "none";
+    foot.appendChild(lbl);
+    foot.appendChild(badge);
+
+    div.appendChild(preview);
+    div.appendChild(foot);
+    it.el = div;
+    it.cb = cb;
+    it.badge = badge;
+    if (it.done) setCardState(it, "done");
+    else if (it.err) setCardState(it, "err");
+    grid.appendChild(div);
+  }
+  updateKpis();
+}
+
+async function loadFiles(fileList) {
+  const files = Array.from(fileList)
+    .filter((f) => f.type === "image/png" && !f.name.startsWith("_"))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const loaded = [];
+  for (const f of files) {
+    const dataUrl = await new Promise((res) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result);
+      r.readAsDataURL(f);
+    });
+    const img = await new Promise((res) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.src = dataUrl;
+    });
+    const name = f.name.replace(/\.png$/i, "");
+    loaded.push({ name, id: parseSpoolId(name), dataUrl, img, checked: true, done: false, err: false });
+  }
+  items = loaded;
+  timings = [];
+  $("bar").style.width = "0%";
+  $("progPct").textContent = "0%";
+  $("statusText").textContent = `Loaded ${items.length} label(s).`;
+  log(`Loaded ${items.length} PNG label(s).`);
+  renderGrid();
+}
+
+async function connectPrinter() {
+  if (typeof niimbluelib === "undefined") {
+    alert("niimbluelib.min.js did not load. Keep it in the same folder as this HTML file.");
+    return;
+  }
+  if (!navigator.bluetooth) {
+    alert("Web Bluetooth is not available. Please open this file in Chrome or Edge.");
+    return;
+  }
+  try {
+    $("statusText").textContent = "Opening Bluetooth picker...";
+    client = new niimbluelib.NiimbotBluetoothClient();
+    client.on("disconnect", () => {
+      connected = false;
+      $("connChip").className = "chip";
+      $("connText").textContent = "DISCONNECTED";
+      log("Printer disconnected.", "err");
+      updateKpis();
+    });
+
+    await client.connect();
+    connected = true;
+
+    const meta = client.getModelMetadata ? client.getModelMetadata() : undefined;
+    const info = client.getPrinterInfo ? client.getPrinterInfo() : {};
+    taskType = (client.getPrintTaskType && client.getPrintTaskType()) || "OldD11";
+    printDir = (meta && meta.printDirection) ? meta.printDirection : "left";
+
+    const modelName = (meta && meta.model) ? meta.model : "Unknown";
+    if (modelName.startsWith("B")) setPreset("384x240");
+    else if (modelName.startsWith("D11")) setPreset("320x96");
+
+    if (meta && meta.densityMin !== undefined) $("density").min = meta.densityMin;
+    if (meta && meta.densityMax !== undefined) $("density").max = meta.densityMax;
+    if (meta && meta.densityDefault !== undefined) $("density").value = meta.densityDefault;
+    updateMeta();
+
+    const batt = (info && info.charge !== undefined) ? ` · BAT ${info.charge}` : "";
+    $("connChip").className = "chip ok";
+    $("connText").textContent = `${modelName} · ${taskType}${batt}`;
+    $("metaLine").textContent = `head=${info.printheadWidth || "?"}px · proto=${info.protocolVersion ?? "?"} · dir=${printDir}`;
+    $("statusText").textContent = "Printer ready. Select labels and click Print Selected.";
+    log(`Connected: model=${modelName}, task=${taskType}, dir=${printDir}, head=${info.printheadWidth || "?"}px, proto=${info.protocolVersion ?? "?"}`, "ok");
+    updateKpis();
+  } catch (err) {
+    connected = false;
+    $("connChip").className = "chip err";
+    $("connText").textContent = "CONNECT FAILED";
+    $("statusText").textContent = `Connect failed: ${err.message}`;
+    log(`Connect error: ${err.message}`, "err");
+    updateKpis();
+  }
+}
+
+function encodeLabel(img) {
+  const { w, h } = getCanvasSize();
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+
+  const scale = Math.min(w / img.width, h / img.height);
+  const dw = Math.round(img.width * scale);
+  const dh = Math.round(img.height * scale);
+  const dx = Math.floor((w - dw) / 2);
+  const dy = Math.floor((h - dh) / 2);
+  ctx.drawImage(img, dx, dy, dw, dh);
+
+  // Pure black/white threshold for razor-sharp thermal printing
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const v = lum < 170 ? 0 : 255;
+    d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  return niimbluelib.ImageEncoder.encodeCanvas(c, 0, printDir);
+}
+
+async function printOneVerified(item, density) {
+  const encoded = encodeLabel(item.img);
+  const task = client.protocol.newPrintTask(taskType, {
+    totalPages: 1,
+    density,
+    labelType: 1,
+    statusPollIntervalMs: 150,
+    statusTimeoutMs: 15000,
+    pageTimeoutMs: 15000,
+  });
+  try {
+    await task.printInit();
+    await task.printPage(encoded, 1);
+    await task.waitForFinished();
+  } finally {
+    try { await task.printEnd(); } catch (_) {}
+  }
+}
+
+async function startBatch() {
+  const queue = items.filter((i) => i.checked);
+  if (!queue.length || !connected) return;
+  printing = true;
+  abortRequested = false;
+  const minD = parseInt($("density").min, 10) || 1;
+  const maxD = parseInt($("density").max, 10) || 5;
+  const density = Math.max(minD, Math.min(maxD, parseInt($("density").value, 10) || minD));
+  updateKpis();
+
+  if (client.stopHeartbeat) client.stopHeartbeat();
+
+  let doneCount = 0;
+  try {
+    for (let idx = 0; idx < queue.length; idx++) {
+      if (abortRequested) {
+        $("statusText").textContent = `Aborted after ${doneCount} / ${queue.length} label(s).`;
+        log(`Aborted by user after ${doneCount} label(s).`, "err");
+        break;
+      }
+      const it = queue[idx];
+      it.err = false;
+      setCardState(it, "active");
+      const pct = Math.round((idx / queue.length) * 100);
+      $("statusText").textContent = `Printing ${idx + 1} / ${queue.length}: ${it.name}`;
+      $("bar").style.width = `${pct}%`;
+      $("progPct").textContent = `${pct}%`;
+      const t0 = performance.now();
+
+      try {
+        await printOneVerified(it, density);
+        const dt = (performance.now() - t0) / 1000;
+        timings.push(dt);
+        it.done = true;
+        it.checked = false;
+        if (it.cb) it.cb.checked = false;
+        setCardState(it, "done");
+        doneCount++;
+        log(`✓ ${it.name} printed in ${dt.toFixed(1)}s`, "ok");
+      } catch (err) {
+        it.err = true;
+        setCardState(it, "err");
+        log(`✗ ${it.name} failed: ${err.message}`, "err");
+        $("statusText").textContent = `Stopped on ${it.name}: ${err.message}`;
+        break;
+      }
+      const nextPct = Math.round(((idx + 1) / queue.length) * 100);
+      $("bar").style.width = `${nextPct}%`;
+      $("progPct").textContent = `${nextPct}%`;
+      updateKpis();
+    }
+    if (!abortRequested && doneCount === queue.length) {
+      $("statusText").textContent = `Complete — printed ${doneCount} / ${queue.length} label(s).`;
+      log(`Batch complete: ${doneCount} / ${queue.length}.`, "ok");
+    }
+  } finally {
+    if (client && connected && client.startHeartbeat) client.startHeartbeat();
+    printing = false;
+    updateKpis();
+  }
+}
+
+$("btnConnect").addEventListener("click", connectPrinter);
+$("fileInput").addEventListener("change", (e) => loadFiles(e.target.files));
+$("btnAll").addEventListener("click", () => { items.forEach((i) => i.checked = true); renderGrid(); });
+$("btnNone").addEventListener("click", () => { items.forEach((i) => i.checked = false); renderGrid(); });
+$("btnFrom").addEventListener("click", () => {
+  const minId = parseInt($("fromId").value, 10);
+  if (Number.isNaN(minId)) return;
+  items.forEach((i) => { i.checked = !Number.isNaN(i.id) && i.id >= minId; });
+  renderGrid();
+  log(`Selected spools ≥ #${minId}.`);
+});
+$("btnPrint").addEventListener("click", startBatch);
+$("btnAbort").addEventListener("click", () => {
+  abortRequested = true;
+  $("statusText").textContent = "Aborting after current label...";
+  log("Abort requested.");
+});
+$("btnClearLog").addEventListener("click", () => { $("log").textContent = ""; });
+$("btnToggleLog").addEventListener("click", () => {
+  const collapsed = $("logCard").classList.toggle("collapsed");
+  $("btnToggleLog").textContent = collapsed ? "Show Log" : "Hide Log";
+});
+
+const dz = $("dropZone");
+["dragover", "dragenter"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("drag"); }));
+["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("drag"); }));
+dz.addEventListener("drop", (e) => loadFiles(e.dataTransfer.files));
+
+updateMeta();
+updateKpis();
+</script>
+</body>
+</html>

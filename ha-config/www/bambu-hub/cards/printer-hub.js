@@ -12,6 +12,7 @@ import { extractLiveEnderPrint, readEnderSnapshot } from "../core/ender-state.js
 import { readX2dSnapshot } from "../core/x2d-state.js";
 import { PREFIX_DEFAULT, extractLivePrint, fmtFinishEta } from "../core/util.js";
 import { updateCameraModal } from "../modal/camera-modal.js";
+import { updatePrintModal } from "../modal/print-modal.js";
 import { updateScreenModal } from "../modal/screen-modal.js";
 import { updateEnderScreenModal } from "../modal/ender-screen-modal.js";
 
@@ -92,6 +93,7 @@ export class BambuPrinterHubCard extends BambuBaseCard {
       if (document.querySelector(".bh-cam-modal-overlay")) updateCameraModal(hass);
       if (document.querySelector(".bh-scr-modal-overlay")) updateScreenModal(hass);
     }
+    if (document.getElementById("bambu-print-modal-host")) updatePrintModal(hass);
     const nextSig = this._pillSummarySig();
     if (nextSig !== this._lastPillSig) {
       this._lastPillSig = nextSig;

@@ -16,8 +16,11 @@ import os
 import pathlib
 import re
 import shutil
+import signal
+import socket
 import sqlite3
 import socketserver
+import struct
 import sys
 import tempfile
 import threading
@@ -33,6 +36,7 @@ _VAULT_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _VAULT_DIR not in sys.path:
     sys.path.insert(0, _VAULT_DIR)
 import feeds as _vault_feeds  # noqa: E402
+import hardware_store as _vault_hardware_store  # noqa: E402
 import queue_store as _vault_queue_store  # noqa: E402
 import spool_events as _vault_spool_events  # noqa: E402
 import zlib
@@ -42,11 +46,14 @@ PRINTS_DB_PATH = pathlib.Path(os.environ.get("PRINTS_DB_PATH", "/data/db/prints.
 LIBRARY_DIR = PROJECTS_DIR / "library"
 ARCHIVED_DIR = pathlib.Path(os.environ.get("ARCHIVED_DIR", "/data/printed-3mf"))
 WWW_DIR = pathlib.Path(os.environ.get("WWW_DIR", "/www"))
+STATE_DIR = pathlib.Path(os.environ.get("STATE_DIR", os.environ.get("WWW_DIR", "/data/state")))
+_INITIAL_WWW_DIR = WWW_DIR
+_INITIAL_STATE_DIR = STATE_DIR
 HA_STORAGE_DIR = pathlib.Path(os.environ.get("HA_STORAGE_DIR", "/ha-storage"))
 HA_MEDIA_DIR = WWW_DIR / "media/ha-bambulab"
-INDEX_PATH = WWW_DIR / "print_projects.json"
-LINKS_OUT_PATH = WWW_DIR / "print_links.json"
-TIMELINE_PATH = WWW_DIR / "print_timeline.json"
+INDEX_PATH = STATE_DIR / "print_projects.json"
+LINKS_OUT_PATH = STATE_DIR / "print_links.json"
+TIMELINE_PATH = STATE_DIR / "print_timeline.json"
 LINKS_DB_PATH = PROJECTS_DIR / "links.json"
 ARCHIVE_MAP_PATH = PROJECTS_DIR / ".archive_map.json"
 CLOUD_CACHE_PATH = PROJECTS_DIR / ".cloud_tasks_cache.json"
@@ -233,6 +240,23 @@ def _read_zip_member(zf: zipfile.ZipFile, name: str, max_bytes: int) -> bytes:
     return data
 
 
+def _inspect_deflated_zip_member(zip_path: pathlib.Path, zf: zipfile.ZipFile, name: str, max_bytes: int):
+    """Return (data_offset, compress_size, crc32, file_size) for ZIP_DEFLATED members, or None."""
+    info = zf.getinfo(name)
+    if info.file_size > max_bytes:
+        raise ValueError(f"{name} uncompressed size {info.file_size} exceeds {max_bytes} bytes")
+    if info.compress_type != zipfile.ZIP_DEFLATED:
+        return None
+    with zip_path.open("rb") as fh:
+        fh.seek(info.header_offset)
+        lhdr = fh.read(30)
+        if len(lhdr) < 30 or lhdr[:4] != b"PK\x03\x04":
+            return None
+        fname_len, extra_len = struct.unpack("<HH", lhdr[26:30])
+    data_offset = info.header_offset + 30 + fname_len + extra_len
+    return (data_offset, info.compress_size, info.CRC & 0xFFFFFFFF, info.file_size & 0xFFFFFFFF)
+
+
 def _gzip_zip_member(zf: zipfile.ZipFile, name: str, max_bytes: int) -> bytes:
     """Stream-compress a ZIP member to gzip without holding the uncompressed file in RAM."""
     info = zf.getinfo(name)
@@ -392,17 +416,51 @@ _DEFAULT_VERIFY_HA_TOKEN = verify_ha_token
 
 _LINKS_DB_LOCK = threading.RLock()
 _INDEX_LOCK = threading.RLock()
+_INDEX_CACHE_LOCK = threading.Lock()
+_REBUILD_IN_PROGRESS = False
 _INDEX_CACHE: dict | None = None
 _INDEX_CACHE_TS: float = 0.0
 INDEX_CACHE_TTL = 60.0
+MAX_CONCURRENT_REQUESTS = 16
 
 
-def _atomic_write_text(path: pathlib.Path, text: str):
+def _upload_staging_dir() -> pathlib.Path:
+    """Keep partial uploads on the same filesystem as LIBRARY_DIR, outside Syncthing."""
+    return LIBRARY_DIR.parent / ".uploads"
+
+
+def _cleanup_stale_uploads() -> int:
+    """Delete any orphaned .upload.*.tmp files left by crashes or dropped connections."""
+    removed = 0
+    dirs = []
+    for d in (_upload_staging_dir(), LIBRARY_DIR):
+        if d not in dirs:
+            dirs.append(d)
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for f in d.glob(".upload.*.tmp"):
+            try:
+                f.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def _atomic_write_text(path: pathlib.Path, text: str) -> bool:
+    if path.is_file():
+        try:
+            if path.read_text(encoding="utf-8") == text:
+                return False
+        except OSError:
+            pass
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".{path.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp"
     try:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
+        return True
     finally:
         if tmp.exists():
             try:
@@ -489,7 +547,25 @@ def _migrate_legacy_per_print_files():
             _save_links_db(db)
 
 
+def _feed_dir() -> pathlib.Path:
+    """Private state directory for JSON feeds; honors legacy tests patching only WWW_DIR."""
+    if STATE_DIR != _INITIAL_STATE_DIR:
+        return pathlib.Path(STATE_DIR)
+    if WWW_DIR != _INITIAL_WWW_DIR:
+        return pathlib.Path(WWW_DIR)
+    return pathlib.Path(STATE_DIR)
+
+
 def _load_bambu_auth_token() -> str:
+    # Prefer the scoped single-token file synced by the host collector (ARCH-15).
+    tok_path = _feed_dir() / ".bambu_cloud_token.json"
+    if tok_path.is_file():
+        try:
+            tok = json.loads(tok_path.read_text(encoding="utf-8")).get("auth_token", "")
+            if tok:
+                return str(tok)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            sys.stderr.write(f"[vault] failed reading scoped Bambu token: {exc}\n")
     cfg = HA_STORAGE_DIR / "core.config_entries"
     if not cfg.exists():
         return ""
@@ -831,14 +907,24 @@ def _sync_makerworld_urls_db(mw_map: dict) -> dict:
 
 
 def rebuild_index(refresh_cloud: bool = False) -> dict:
-    with _INDEX_LOCK:
-        return _rebuild_index_locked(refresh_cloud=refresh_cloud)
+    """Rebuild the library/project index without holding the cache lock across network I/O."""
+    global _REBUILD_IN_PROGRESS
+    with _INDEX_CACHE_LOCK:
+        _REBUILD_IN_PROGRESS = True
+    try:
+        # Fetch cloud tasks BEFORE acquiring _INDEX_LOCK so slow internet never stalls readers (VAULT-22).
+        cloud_tasks = _fetch_cloud_tasks_cached(force=refresh_cloud)
+        with _INDEX_LOCK:
+            return _rebuild_index_locked(refresh_cloud=refresh_cloud, cloud_tasks=cloud_tasks)
+    finally:
+        with _INDEX_CACHE_LOCK:
+            _REBUILD_IN_PROGRESS = False
 
 
-def _rebuild_index_locked(refresh_cloud: bool = False) -> dict:
+def _rebuild_index_locked(refresh_cloud: bool = False, cloud_tasks: list | None = None) -> dict:
     _migrate_legacy_per_print_files()
     LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
-    WWW_DIR.mkdir(parents=True, exist_ok=True)
+    _feed_dir().mkdir(parents=True, exist_ok=True)
 
     prints = []
     if TIMELINE_PATH.exists():
@@ -908,7 +994,8 @@ def _rebuild_index_locked(refresh_cloud: bool = False) -> dict:
             sys.stderr.write(f"[vault] failed writing {meta_path}: {exc}\n")
 
     x2d_prints = [p for p in prints if _normalize_queue_printer_id(p.get("printer_id")) == "x2d"]
-    cloud_tasks = _fetch_cloud_tasks_cached(force=refresh_cloud)
+    if cloud_tasks is None:
+        cloud_tasks = _fetch_cloud_tasks_cached(force=refresh_cloud)
     mw_map = _sync_makerworld_urls_db(_resolve_makerworld_map(x2d_prints, cloud_tasks))
 
     # Combine explicit shortcut links + automatic Master Project matching (respecting unlinks)
@@ -992,7 +1079,7 @@ def _rebuild_index_locked(refresh_cloud: bool = False) -> dict:
 
     res = {"projects": index, "master_files": master_list, "makerworld": mw_map}
     global _INDEX_CACHE, _INDEX_CACHE_TS
-    with _INDEX_LOCK:
+    with _INDEX_CACHE_LOCK:
         _INDEX_CACHE = res
         _INDEX_CACHE_TS = time.monotonic()
     return res
@@ -1000,8 +1087,10 @@ def _rebuild_index_locked(refresh_cloud: bool = False) -> dict:
 
 def get_cached_index(force: bool = False, refresh_cloud: bool = False) -> dict:
     if not force and not refresh_cloud:
-        with _INDEX_LOCK:
-            if _INDEX_CACHE is not None and (time.monotonic() - _INDEX_CACHE_TS) < INDEX_CACHE_TTL:
+        with _INDEX_CACHE_LOCK:
+            if _INDEX_CACHE is not None and (
+                (time.monotonic() - _INDEX_CACHE_TS) < INDEX_CACHE_TTL or _REBUILD_IN_PROGRESS
+            ):
                 return _INDEX_CACHE
     return rebuild_index(refresh_cloud=refresh_cloud)
 
@@ -1071,20 +1160,25 @@ def _find_live_cache_3mf(task: str = "", gcode: str = ""):
     def _norm(s):
         return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
 
-    ng = _norm(pathlib.Path(gcode).name) if gcode else ""
+    gcode_base = pathlib.Path(gcode).name if gcode else ""
+    # Generic internal .3mf plate paths like "/data/Metadata/plate_1.gcode" are sent
+    # for every cloud/multi-plate print and would falsely match older "*_plate_1.gcode.3mf" files.
+    is_generic_plate = bool(re.fullmatch(r"plate_?\d+\.gcode(\.3mf)?", gcode_base, re.I))
+    ng = "" if is_generic_plate else _norm(gcode_base)
     nt = _norm(task)
-    if ng:
-        for f in sorted(cands, key=lambda x: x.stat().st_mtime, reverse=True):
-            fn = _norm(f.name)
-            if ng in fn or (fn and fn in ng):
-                return f
+    by_mtime = sorted(cands, key=lambda x: x.stat().st_mtime, reverse=True)
     if nt:
-        for f in sorted(cands, key=lambda x: x.stat().st_mtime, reverse=True):
+        for f in by_mtime:
             fn = _norm(f.name)
             if nt in fn or (fn and fn in nt):
                 return f
+    if ng:
+        for f in by_mtime:
+            fn = _norm(f.name)
+            if ng in fn or (fn and fn in ng):
+                return f
     # VAULT-20: never serve a stale previous print's cached model when caller named a specific job
-    if ng or nt:
+    if ng or nt or is_generic_plate:
         return None
     return max(cands, key=lambda x: x.stat().st_mtime)
 
@@ -1228,11 +1322,11 @@ def _load_queue_unlocked(q_path: pathlib.Path) -> dict:
 
 
 def read_queue_data() -> dict:
-    return _vault_queue_store.read_queue_data(WWW_DIR, _queue_file_lock)
+    return _vault_queue_store.read_queue_data(_feed_dir(), _queue_file_lock)
 
 
 def mutate_queue_data(action: str, payload: dict) -> tuple[int, dict]:
-    return _vault_queue_store.mutate_queue_data(WWW_DIR, _queue_file_lock, _atomic_write_text, action, payload)
+    return _vault_queue_store.mutate_queue_data(_feed_dir(), _queue_file_lock, _atomic_write_text, action, payload)
 
 
 def _ping_ha_entity_async(auth_header: str, entity_id: str):
@@ -1245,6 +1339,28 @@ def _ping_ha_entity_async(auth_header: str, entity_id: str):
             req = urllib.request.Request(
                 url,
                 data=json.dumps({"entity_id": entity_id}).encode("utf-8"),
+                headers={"Authorization": auth_header, "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                resp.read(64)
+        except (OSError, urllib.error.URLError, ValueError):
+            pass
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _sync_ha_input_select_async(auth_header: str, entity_id: str, option: str):
+    """Best-effort sync of X2D nozzle input_select so binary_sensor.x2d_nozzle_size_mismatch stays accurate."""
+    if not auth_header or not auth_header.lower().startswith("bearer ") or not entity_id or not option:
+        return
+
+    def _run():
+        try:
+            url = HA_API_URL.rstrip("/") + "/services/input_select/select_option"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps({"entity_id": entity_id, "option": option}).encode("utf-8"),
                 headers={"Authorization": auth_header, "Content-Type": "application/json"},
                 method="POST",
             )
@@ -1610,6 +1726,100 @@ def update_print_record(print_id: int, body: dict) -> tuple[int, dict]:
         sql_vals.append(nm)
         tl_patch["name"] = nm
 
+    hw_install_slots: list[tuple[str, int | None]] = []
+    if any(k in body for k in ("plate_id", "bed_type", "left_nozzle_id", "left_nozzle", "right_nozzle_id", "right_nozzle")):
+        with contextlib.closing(sqlite3.connect(str(PRINTS_DB_PATH), timeout=_DB_WRITE_TIMEOUT_S)) as hw_conn:
+            hw_conn.row_factory = sqlite3.Row
+            _vault_hardware_store._ensure_ready(hw_conn)
+            p_row_hw = hw_conn.execute("SELECT printer_id FROM prints WHERE id = ?", (int(print_id),)).fetchone()
+            pr_id_hw = _vault_hardware_store._norm_printer(p_row_hw["printer_id"] if p_row_hw else "x2d")
+
+            def _lookup_hw(raw_id, expected_kind: str):
+                if raw_id is None or str(raw_id).strip() == "":
+                    return None, None
+                try:
+                    iid = int(raw_id)
+                except (TypeError, ValueError):
+                    return None, f"{expected_kind}_id must be an integer"
+                r = hw_conn.execute("SELECT * FROM hardware_items WHERE id = ?", (iid,)).fetchone()
+                if r is None:
+                    return None, f"Hardware item #{iid} not found"
+                if str(r["kind"]) != expected_kind:
+                    return None, f"Hardware item #{iid} is not a {expected_kind}"
+                return r, None
+
+            if "plate_id" in body:
+                row_p, err_p = _lookup_hw(body.get("plate_id"), "plate")
+                if err_p:
+                    return 400, {"error": err_p}
+                if row_p is not None:
+                    sql_sets.extend(["plate_id = ?", "bed_type = ?"])
+                    sql_vals.extend([int(row_p["id"]), str(row_p["name"])])
+                    tl_patch["plate_id"] = int(row_p["id"])
+                    tl_patch["bed"] = str(row_p["name"])
+                    tl_patch["plate_style"] = str(row_p["visual_style"] or "")
+                    tl_patch["plate_color"] = str(row_p["accent_color"] or "")
+                    hw_install_slots.append((f"{pr_id_hw}:plate", int(row_p["id"])))
+                else:
+                    bed_txt = str(body.get("bed_type") or "").strip()[:120]
+                    sql_sets.extend(["plate_id = ?", "bed_type = ?"])
+                    sql_vals.extend([None, bed_txt])
+                    tl_patch["plate_id"] = None
+                    tl_patch["bed"] = bed_txt
+                    tl_patch["plate_style"] = ""
+                    tl_patch["plate_color"] = ""
+            elif "bed_type" in body:
+                bed_txt = str(body.get("bed_type") or "").strip()[:120]
+                sql_sets.append("bed_type = ?")
+                sql_vals.append(bed_txt)
+                tl_patch["bed"] = bed_txt
+
+            if "left_nozzle_id" in body:
+                row_l, err_l = _lookup_hw(body.get("left_nozzle_id"), "nozzle")
+                if err_l:
+                    return 400, {"error": err_l}
+                if row_l is not None:
+                    sql_sets.extend(["left_nozzle_id = ?", "left_nozzle = ?"])
+                    sql_vals.extend([int(row_l["id"]), str(row_l["name"])])
+                    tl_patch["left_nozzle_id"] = int(row_l["id"])
+                    tl_patch["left_nozzle"] = str(row_l["name"])
+                    slot_l = "ender_s1_plus:nozzle" if pr_id_hw == "ender_s1_plus" else "x2d:left"
+                    hw_install_slots.append((slot_l, int(row_l["id"])))
+                else:
+                    ln_txt = str(body.get("left_nozzle") or "").strip()[:120]
+                    sql_sets.extend(["left_nozzle_id = ?", "left_nozzle = ?"])
+                    sql_vals.extend([None, ln_txt])
+                    tl_patch["left_nozzle_id"] = None
+                    tl_patch["left_nozzle"] = ln_txt
+            elif "left_nozzle" in body:
+                ln_txt = str(body.get("left_nozzle") or "").strip()[:120]
+                sql_sets.append("left_nozzle = ?")
+                sql_vals.append(ln_txt)
+                tl_patch["left_nozzle"] = ln_txt
+
+            if "right_nozzle_id" in body:
+                row_r, err_r = _lookup_hw(body.get("right_nozzle_id"), "nozzle")
+                if err_r:
+                    return 400, {"error": err_r}
+                if row_r is not None:
+                    sql_sets.extend(["right_nozzle_id = ?", "right_nozzle = ?"])
+                    sql_vals.extend([int(row_r["id"]), str(row_r["name"])])
+                    tl_patch["right_nozzle_id"] = int(row_r["id"])
+                    tl_patch["right_nozzle"] = str(row_r["name"])
+                    if pr_id_hw == "x2d":
+                        hw_install_slots.append(("x2d:right", int(row_r["id"])))
+                else:
+                    rn_txt = str(body.get("right_nozzle") or "").strip()[:120]
+                    sql_sets.extend(["right_nozzle_id = ?", "right_nozzle = ?"])
+                    sql_vals.extend([None, rn_txt])
+                    tl_patch["right_nozzle_id"] = None
+                    tl_patch["right_nozzle"] = rn_txt
+            elif "right_nozzle" in body:
+                rn_txt = str(body.get("right_nozzle") or "").strip()[:120]
+                sql_sets.append("right_nozzle = ?")
+                sql_vals.append(rn_txt)
+                tl_patch["right_nozzle"] = rn_txt
+
     if not sql_sets and not dry_run:
         return 400, {"error": "No editable fields provided"}
 
@@ -1913,10 +2123,20 @@ def update_print_record(print_id: int, body: dict) -> tuple[int, dict]:
                 lbl = _fmt_sm_fil_name(fil_obj) or f"Spool #{sid}"
                 _log_spool_event("adjusted", sid, lbl, "", detail=f"print #{print_id} ({-d:+.1f}g)")
 
-    tl_path = pathlib.Path(WWW_DIR) / "print_timeline.json"
+    if body.get("also_install") is True and hw_install_slots:
+        installed_slots = []
+        for slot_name, hid in hw_install_slots:
+            ic, _ = _vault_hardware_store.install_hardware_slot(PRINTS_DB_PATH, slot_name, hid)
+            if ic == 200:
+                installed_slots.append(slot_name)
+        if installed_slots:
+            tl_patch["installed_slots"] = installed_slots
+
+    feed_dir = _feed_dir()
+    tl_path = feed_dir / "print_timeline.json"
     if tl_path.exists():
         try:
-            with _timeline_lock(pathlib.Path(WWW_DIR)):
+            with _timeline_lock(feed_dir):
                 tl = json.loads(tl_path.read_text(encoding="utf-8"))
                 for pr in tl.get("prints", []):
                     if str(pr.get("id")) == str(print_id):
@@ -1946,10 +2166,11 @@ def update_pause_reason(pause_id: int, reason) -> tuple[int, dict]:
         conn.execute("UPDATE print_pauses SET reason = ?, updated_at = ? WHERE id = ?", (rs, now_iso, int(pause_id)))
         conn.commit()
     print_id = row[0]
-    tl_path = pathlib.Path(WWW_DIR) / "print_timeline.json"
+    feed_dir = _feed_dir()
+    tl_path = feed_dir / "print_timeline.json"
     if print_id is not None and tl_path.exists():
         try:
-            with _timeline_lock(pathlib.Path(WWW_DIR)):
+            with _timeline_lock(feed_dir):
                 tl = json.loads(tl_path.read_text(encoding="utf-8"))
                 for pr in tl.get("prints", []):
                     if str(pr.get("id")) == str(print_id):
@@ -1965,6 +2186,7 @@ def update_pause_reason(pause_id: int, reason) -> tuple[int, dict]:
 
 class VaultHandler(http.server.BaseHTTPRequestHandler):
     server_version = "BambuProjectVault/2.1"
+    timeout = 60
 
     def log_message(self, fmt, *args):
         line = fmt % args
@@ -1978,14 +2200,38 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Filename, X-Print-Id")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Filename, X-Print-Id, If-None-Match")
+        self.send_header("Access-Control-Expose-Headers", "ETag")
         self.send_header("Access-Control-Max-Age", "86400")
 
-    def _send_json(self, code: int, obj: dict):
+    def _send_json(self, code: int, obj: dict, etag: str = ""):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self._send_cors()
         self.send_header("Content-Type", "application/json")
+        if etag:
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_cached_json_feed(self, data: dict):
+        body = json.dumps(data).encode("utf-8")
+        etag = f'"{hashlib.sha256(body).hexdigest()[:16]}"'
+        inm = (self.headers.get("If-None-Match") or "").strip()
+        if inm and (inm == etag or inm == f"W/{etag}" or etag in [x.strip() for x in inm.split(",")]):
+            self.send_response(304)
+            self._send_cors()
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self._send_cors()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -2003,6 +2249,8 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
             (re.compile(r"/api/print/(\d+)/details"), "_get_print_details"),
             (re.compile(r"/api/export/prints\.(csv|json)"), "_get_export_prints"),
             (re.compile(r"/api/queue"), "_get_queue"),
+            (re.compile(r"/api/hardware/(\d+)/details"), "_get_hardware_details"),
+            (re.compile(r"/api/hardware"), "_get_hardware"),
             (re.compile(r"/api/timeline"), "_get_timeline_feed"),
             (re.compile(r"/api/projects/index"), "_get_projects_index_feed"),
             (re.compile(r"/api/links/index"), "_get_links_index_feed"),
@@ -2022,6 +2270,10 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
             (re.compile(r"/api/pause/(\d+)/reason"), "_post_pause_reason"),
             (re.compile(r"/api/print/tags"), "_post_print_tags"),
             (re.compile(r"/api/queue"), "_post_queue"),
+            (re.compile(r"/api/hardware/install"), "_post_hardware_install"),
+            (re.compile(r"/api/hardware/(\d+)/service"), "_post_hardware_service"),
+            (re.compile(r"/api/hardware/(\d+)"), "_post_hardware_update"),
+            (re.compile(r"/api/hardware"), "_post_hardware_create"),
             (re.compile(r"/api/spoolman/assign"), "_post_spoolman_assign"),
             (re.compile(r"/api/spoolman/unassign"), "_post_spoolman_unassign"),
             (re.compile(r"/api/spoolman/update"), "_post_spoolman_update"),
@@ -2032,6 +2284,7 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
             (re.compile(r"/api/projects/([A-Za-z0-9_-]+)"), "_post_upload"),
         ],
         "DELETE": [
+            (re.compile(r"/api/hardware/(\d+)"), "_delete_hardware_item"),
             (re.compile(r"/api/link"), "_delete_link"),
             (re.compile(r"/api/master/([^/]+)"), "_delete_master_file"),
             (re.compile(r"/api/projects/([A-Za-z0-9_-]+)/([^/]+)"), "_delete_project_link"),
@@ -2060,7 +2313,7 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
                 if match:
                     return getattr(self, handler_name)(parsed, match)
             return self._send_json(404, {"error": unknown_msg})
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, socket.timeout):
             return
         except Exception as exc:
             sys.stderr.write(f"[vault] {method} error: {exc}\n")
@@ -2194,7 +2447,8 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
         fpath = (src["archive_path"] or src["master_path"]) if kind == "archive" else (src["master_path"] or src["archive_path"])
         if not fpath or not fpath.is_file():
             return self._send_json(404, {"error": "No .3mf file available for this print"})
-        self._stream_file(fpath, "model/3mf", cache_control="private, max-age=300")
+        cache_hdr = "no-store" if str(match.group(1) or "").lower() == "live" else "private, max-age=300"
+        self._stream_file(fpath, "model/3mf", cache_control=cache_hdr)
 
     def _get_rawgcode(self, parsed, match):
         qs = urllib.parse.parse_qs(parsed.query)
@@ -2202,15 +2456,44 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
         gpath = src["gcode_path"]
         if not gpath or not gpath.is_file():
             return self._send_json(404, {"error": "No sliced .gcode available for this print"})
+        deflate_info = None
         gz = None
         try:
             with zipfile.ZipFile(str(gpath), "r") as zf:
                 gc_names = [n for n in zf.namelist() if n.startswith("Metadata/") and n.endswith(".gcode")]
                 if gc_names:
                     gc_names.sort(key=lambda n: zf.getinfo(n).file_size, reverse=True)
-                    gz = _gzip_zip_member(zf, gc_names[0], MAX_GCODE_UNCOMPRESSED_BYTES)
+                    target = gc_names[0]
+                    deflate_info = _inspect_deflated_zip_member(gpath, zf, target, MAX_GCODE_UNCOMPRESSED_BYTES)
+                    if deflate_info is None:
+                        gz = _gzip_zip_member(zf, target, MAX_GCODE_UNCOMPRESSED_BYTES)
         except ValueError as exc:
             return self._send_json(413, {"error": str(exc)})
+        if deflate_info is not None:
+            data_offset, compress_size, crc32, file_size = deflate_info
+            gz_header = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"
+            gz_trailer = struct.pack("<II", crc32, file_size)
+            total_len = len(gz_header) + compress_size + len(gz_trailer)
+            self.send_response(200)
+            self._send_cors()
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(total_len))
+            cache_hdr = "no-store" if str(match.group(1) or "").lower() == "live" else "private, max-age=300"
+            self.send_header("Cache-Control", cache_hdr)
+            self.end_headers()
+            self.wfile.write(gz_header)
+            remaining = compress_size
+            with gpath.open("rb") as fh:
+                fh.seek(data_offset)
+                while remaining > 0:
+                    chunk = fh.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            self.wfile.write(gz_trailer)
+            return
         if not gz:
             return self._send_json(404, {"error": "No .gcode stream found inside archive"})
         self.send_response(200)
@@ -2218,7 +2501,8 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(gz)))
-        self.send_header("Cache-Control", "private, max-age=300")
+        cache_hdr = "no-store" if str(match.group(1) or "").lower() == "live" else "private, max-age=300"
+        self.send_header("Cache-Control", cache_hdr)
         self.end_headers()
         self.wfile.write(gz)
 
@@ -2229,20 +2513,21 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
         return self._send_json(200, det)
 
     def _get_timeline_feed(self, parsed, match):
-        data = _vault_feeds.read_json_feed(WWW_DIR, "print_timeline.json", {"prints": []})
-        return self._send_json(200, data if isinstance(data, dict) else {"prints": []})
+        data = _vault_feeds.read_json_feed(_feed_dir(), "print_timeline.json", {"prints": []})
+        return self._send_cached_json_feed(data if isinstance(data, dict) else {"prints": []})
 
     def _get_projects_index_feed(self, parsed, match):
-        data = _vault_feeds.read_json_feed(WWW_DIR, "print_projects.json", {})
-        return self._send_json(200, data if isinstance(data, dict) else {})
+        data = _vault_feeds.read_json_feed(_feed_dir(), "print_projects.json", {})
+        return self._send_cached_json_feed(data if isinstance(data, dict) else {})
 
     def _get_links_index_feed(self, parsed, match):
-        data = _vault_feeds.read_json_feed(WWW_DIR, "print_links.json", {})
-        return self._send_json(200, data if isinstance(data, dict) else {})
+        data = _vault_feeds.read_json_feed(_feed_dir(), "print_links.json", {})
+        return self._send_cached_json_feed(data if isinstance(data, dict) else {})
 
     def _get_system_health_feed(self, parsed, match):
-        pi_h = _vault_feeds.read_json_feed(WWW_DIR, "pi_health.json", None)
-        sv = _vault_feeds.read_json_feed(WWW_DIR, "stack_version.json", None)
+        fdir = _feed_dir()
+        pi_h = _vault_feeds.read_json_feed(fdir, "pi_health.json", None)
+        sv = _vault_feeds.read_json_feed(fdir, "stack_version.json", None)
         return self._send_json(200, {"pi_health": pi_h, "stack_version": sv, "db": _vault_feeds.probe_db_health(PRINTS_DB_PATH)})
 
     def _get_queue(self, parsed, match):
@@ -2255,8 +2540,6 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
         action = str(body.get("action") or "").strip()
         payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
         code, res = mutate_queue_data(action, payload)
-        if code == 200:
-            _ping_ha_entity_async(self.headers.get("Authorization", ""), "sensor.bambu_print_queue")
         return self._send_json(code, res)
 
     def _post_print_preview(self, parsed, match):
@@ -2275,8 +2558,86 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
         if code == 200:
             auth = self.headers.get("Authorization", "")
             _ping_ha_entity_async(auth, "sensor.x2d_print_log_stats")
-            if body.get("reconcile_spoolman") and (res.get("updated") or {}).get("spoolman_deltas"):
+            upd = res.get("updated") or {}
+            if body.get("reconcile_spoolman") and upd.get("spoolman_deltas"):
                 _ping_ha_entity_async(auth, "sensor.spoolman_inventory_stats")
+            if body.get("also_install") is True:
+                if upd.get("left_nozzle") and "x2d:left" in (upd.get("installed_slots") or []):
+                    _sync_ha_input_select_async(auth, "input_select.x2d_left_nozzle", upd["left_nozzle"])
+                if upd.get("right_nozzle") and "x2d:right" in (upd.get("installed_slots") or []):
+                    _sync_ha_input_select_async(auth, "input_select.x2d_right_nozzle", upd["right_nozzle"])
+        return self._send_json(code, res)
+
+    def _get_hardware(self, parsed, match):
+        code, res = _vault_hardware_store.list_hardware(PRINTS_DB_PATH)
+        return self._send_json(code, res)
+
+    def _get_hardware_details(self, parsed, match):
+        code, res = _vault_hardware_store.get_hardware_details(PRINTS_DB_PATH, int(match.group(1)))
+        return self._send_json(code, res)
+
+    def _post_hardware_service(self, parsed, match):
+        body = self._read_json_body(max_bytes=4096)
+        if body is None:
+            return
+        code, res = _vault_hardware_store.mark_hardware_serviced(
+            PRINTS_DB_PATH, int(match.group(1)), str(body.get("note") or "")
+        )
+        return self._send_json(code, res)
+
+    def _post_hardware_create(self, parsed, match):
+        body = self._read_json_body(max_bytes=16384)
+        if body is None:
+            return
+        code, res = _vault_hardware_store.create_hardware_item(PRINTS_DB_PATH, body)
+        if code in (200, 201):
+            item = res.get("item") or {}
+            slot = item.get("installed_slot") or ""
+            auth = self.headers.get("Authorization", "")
+            if slot == "x2d:left":
+                _sync_ha_input_select_async(auth, "input_select.x2d_left_nozzle", item.get("name", ""))
+            elif slot == "x2d:right":
+                _sync_ha_input_select_async(auth, "input_select.x2d_right_nozzle", item.get("name", ""))
+        return self._send_json(code, res)
+
+    def _post_hardware_update(self, parsed, match):
+        body = self._read_json_body(max_bytes=16384)
+        if body is None:
+            return
+        code, res = _vault_hardware_store.update_hardware_item(PRINTS_DB_PATH, int(match.group(1)), body)
+        if code == 200:
+            item = res.get("item") or {}
+            slot = item.get("installed_slot") or ""
+            auth = self.headers.get("Authorization", "")
+            if slot == "x2d:left":
+                _sync_ha_input_select_async(auth, "input_select.x2d_left_nozzle", item.get("name", ""))
+            elif slot == "x2d:right":
+                _sync_ha_input_select_async(auth, "input_select.x2d_right_nozzle", item.get("name", ""))
+        return self._send_json(code, res)
+
+    def _post_hardware_install(self, parsed, match):
+        body = self._read_json_body(max_bytes=8192)
+        if body is None:
+            return
+        slot = str(body.get("slot") or "").strip()
+        item_id = body.get("item_id")
+        if slot.startswith("x2d:") and self._x2d_print_state(allow_paused=False) == "active":
+            return self._send_json(409, {"error": "Hardware swaps are blocked while an X2D print is active or paused"})
+        if slot.startswith("ender_s1_plus:") and self._is_ender_print_active():
+            return self._send_json(409, {"error": "Hardware swaps are blocked while an Ender S1+ print is active or paused"})
+        code, res = _vault_hardware_store.install_hardware_slot(PRINTS_DB_PATH, slot, item_id)
+        if code == 200:
+            item = res.get("item")
+            opt = item["name"] if item else "None / Empty"
+            auth = self.headers.get("Authorization", "")
+            if slot == "x2d:left":
+                _sync_ha_input_select_async(auth, "input_select.x2d_left_nozzle", opt)
+            elif slot == "x2d:right":
+                _sync_ha_input_select_async(auth, "input_select.x2d_right_nozzle", opt)
+        return self._send_json(code, res)
+
+    def _delete_hardware_item(self, parsed, match):
+        code, res = _vault_hardware_store.delete_hardware_item(PRINTS_DB_PATH, int(match.group(1)))
         return self._send_json(code, res)
 
     def _post_pause_reason(self, parsed, match):
@@ -2365,8 +2726,10 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
 
     # --- POST handlers ---
     def _post_clear_logs(self, parsed, match):
-        (WWW_DIR / ".logs_cleared_ts").write_text(str(int(time.time())), encoding="utf-8")
-        ph = WWW_DIR / "pi_health.json"
+        fdir = _feed_dir()
+        fdir.mkdir(parents=True, exist_ok=True)
+        (fdir / ".logs_cleared_ts").write_text(str(int(time.time())), encoding="utf-8")
+        ph = fdir / "pi_health.json"
         if ph.exists():
             try:
                 d = json.loads(ph.read_text(encoding="utf-8"))
@@ -2404,9 +2767,11 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
             return self._send_json(413, {"error": f"File must be 1 byte .. {MAX_UPLOAD_BYTES // 1048576} MB"})
 
         try:
-            tmp_path = self._stream_request_to_temp(LIBRARY_DIR, clen)
+            tmp_path = self._stream_request_to_temp(_upload_staging_dir(), clen)
         except ValueError as exc:
             return self._send_json(400, {"error": str(exc)})
+        except (TimeoutError, socket.timeout):
+            return
 
         try:
             info = inspect_3mf_path(tmp_path)
@@ -2502,10 +2867,11 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
             if cur.rowcount == 0:
                 return self._send_json(404, {"error": "Print not found"})
 
-        tl_path = pathlib.Path(WWW_DIR) / "print_timeline.json"
+        feed_dir = _feed_dir()
+        tl_path = feed_dir / "print_timeline.json"
         if tl_path.exists():
             try:
-                with _timeline_lock(pathlib.Path(WWW_DIR)):
+                with _timeline_lock(feed_dir):
                     tl = json.loads(tl_path.read_text(encoding="utf-8"))
                     for pr in tl.get("prints", []):
                         if str(pr.get("id")) == pid:
@@ -2557,6 +2923,20 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
 
     def _is_print_active(self, allow_paused: bool = False) -> bool:
         return self._x2d_print_state(allow_paused=allow_paused) == "active"
+
+    def _is_ender_print_active(self) -> bool:
+        auth = self.headers.get("Authorization") or ""
+        if not auth:
+            return False
+        url = f"{HA_API_URL.rstrip('/')}/states/sensor.ender_s1_plus_current_print_state"
+        try:
+            req = urllib.request.Request(url, headers={"Authorization": auth})
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            state = str(data.get("state") or "").strip().lower()
+            return state in ("printing", "paused")
+        except Exception:
+            return False
 
     def _post_spoolman_assign(self, parsed, match):
         body = self._read_json_body()
@@ -2705,12 +3085,12 @@ class VaultHandler(http.server.BaseHTTPRequestHandler):
         warnings: list[str] = []
 
         with _SPOOL_ASSIGN_LOCK:
-            # 1. Active print guard on Ender S1+ (strictly enforced)
+            # 1. Active print guard on Ender S1+ (allow swaps while paused for filament runout)
             try:
                 with urllib.request.urlopen(f"{mr_base}/printer/objects/query?print_stats", timeout=4) as resp:
                     ps = (json.loads(resp.read().decode("utf-8")).get("result") or {}).get("status", {}).get("print_stats") or {}
                 st = str(ps.get("state") or "").strip().lower()
-                if st in ("printing", "paused"):
+                if st == "printing":
                     return self._send_json(409, {"error": "Ender S1+ spool swaps are blocked while a print is active"})
             except Exception as exc:
                 return self._send_json(502, {"error": f"Unable to reach Ender S1+ Moonraker: {exc}"})
@@ -2924,6 +3304,114 @@ class ThreadingVaultServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True, max_concurrent: int = MAX_CONCURRENT_REQUESTS):
+        self._max_concurrent = max(1, int(max_concurrent))
+        self._req_sem = threading.BoundedSemaphore(self._max_concurrent)
+        self._active_requests = 0
+        self._active_cond = threading.Condition()
+        self._shutdown_started = threading.Event()
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate=bind_and_activate)
+
+    def process_request(self, request, client_address):
+        if not self._req_sem.acquire(blocking=False):
+            try:
+                body = b'{"error":"Vault busy, try again"}'
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Content-Type: application/json\r\n"
+                    + f"Content-Length: {len(body)}\r\n".encode("ascii")
+                    + b"Connection: close\r\n\r\n"
+                    + body
+                )
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        with self._active_cond:
+            self._active_requests += 1
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            with self._active_cond:
+                self._active_requests -= 1
+                self._active_cond.notify_all()
+            self._req_sem.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._active_cond:
+                self._active_requests -= 1
+                self._active_cond.notify_all()
+            self._req_sem.release()
+
+    def graceful_shutdown(self, timeout: float = 8.0) -> None:
+        """Stop accepting new requests and wait for in-flight requests to finish (VAULT-24)."""
+        if self._shutdown_started.is_set():
+            return
+        self._shutdown_started.set()
+        self.shutdown()
+        deadline = time.monotonic() + max(0.1, float(timeout))
+        with self._active_cond:
+            while self._active_requests > 0:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    sys.stderr.write(f"[vault] graceful shutdown timed out with {self._active_requests} active request(s)\n")
+                    break
+                self._active_cond.wait(timeout=rem)
+        self.server_close()
+
+
+def _install_shutdown_handlers(server: ThreadingVaultServer) -> None:
+    def _handle_signal(signum, _frame):
+        sys.stderr.write(f"[vault] received signal {signum}; draining in-flight requests...\n")
+        threading.Thread(target=server.graceful_shutdown, kwargs={"timeout": 8.0}, daemon=True).start()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _handle_signal)
+        except (ValueError, OSError):
+            pass
+
+
+_TL_SIG_CACHE: dict = {"key": None, "sig": ("", ())}
+_CLOUD_RETRY_DELAY_S = 180.0
+
+
+def _timeline_content_sig() -> tuple[str, tuple[str, ...]]:
+    """Content-keyed timeline signature: (sha256(prints), sorted x2d print ids).
+
+    Ignores volatile top-level timestamps like generated_ms and file mtime so
+    unchanged timeline rewrites never trigger index rebuilds or Bambu Cloud calls.
+    """
+    try:
+        if not TIMELINE_PATH.exists():
+            return ("", ())
+        st = TIMELINE_PATH.stat()
+        stat_key = (str(TIMELINE_PATH), st.st_size, st.st_mtime_ns)
+        if _TL_SIG_CACHE.get("key") == stat_key:
+            return _TL_SIG_CACHE["sig"]
+        raw = json.loads(TIMELINE_PATH.read_text(encoding="utf-8"))
+        prints = raw.get("prints", []) if isinstance(raw, dict) else []
+        if not isinstance(prints, list):
+            prints = []
+        canon = json.dumps(prints, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        digest = hashlib.sha256(canon).hexdigest()
+        x2d_ids = tuple(sorted({
+            str(p.get("id"))
+            for p in prints
+            if isinstance(p, dict) and p.get("id") is not None and str(p.get("id")) != ""
+            and _normalize_queue_printer_id(p.get("printer_id")) == "x2d"
+        }))
+        sig = (digest, x2d_ids)
+        _TL_SIG_CACHE["key"] = stat_key
+        _TL_SIG_CACHE["sig"] = sig
+        return sig
+    except (OSError, ValueError):
+        return ("", ())
+
 
 def _library_snapshot() -> tuple:
     lib_snap = []
@@ -2936,13 +3424,7 @@ def _library_snapshot() -> tuple:
                 lib_snap.append((f.name, st.st_size, st.st_mtime_ns))
             except OSError:
                 pass
-    tl_sig = ()
-    try:
-        if TIMELINE_PATH.exists():
-            st = TIMELINE_PATH.stat()
-            tl_sig = (st.st_size, st.st_mtime_ns)
-    except OSError:
-        pass
+    tl_sig = _timeline_content_sig()
     media_snap = []
     for root in (ARCHIVED_DIR, HA_MEDIA_DIR):
         if not root.exists():
@@ -2958,17 +3440,40 @@ def _library_snapshot() -> tuple:
     return (tuple(lib_snap), tl_sig, tuple(media_snap))
 
 
+def _new_watch_state() -> dict:
+    return {"last_snap": _library_snapshot(), "retry_cloud_at": None}
+
+
+def _watch_library_step(state: dict, now: float | None = None, retry_delay_s: float = _CLOUD_RETRY_DELAY_S) -> bool:
+    now_ts = time.monotonic() if now is None else float(now)
+    cur_snap = _library_snapshot()
+    last_snap = state["last_snap"]
+    if cur_snap != last_snap:
+        prev_x2d = set(last_snap[1][1]) if len(last_snap) > 1 and last_snap[1] else set()
+        cur_x2d = set(cur_snap[1][1]) if len(cur_snap) > 1 and cur_snap[1] else set()
+        new_x2d = bool(cur_x2d - prev_x2d)
+        # Assign last_snap only AFTER rebuild_index succeeds so a failed rebuild is retried (V-1).
+        rebuild_index(refresh_cloud=new_x2d)
+        state["last_snap"] = cur_snap
+        if new_x2d:
+            state["retry_cloud_at"] = now_ts + float(retry_delay_s)
+        sys.stderr.write(f"[vault] Detected vault/timeline/media change (refresh_cloud={new_x2d}); rebuilt index\n")
+        return True
+    retry_at = state.get("retry_cloud_at")
+    if retry_at is not None and now_ts >= retry_at:
+        rebuild_index(refresh_cloud=True)
+        state["retry_cloud_at"] = None
+        sys.stderr.write("[vault] Completed delayed post-print cloud refresh; rebuilt index\n")
+        return True
+    return False
+
+
 def _watch_library_loop():
-    last_snap = _library_snapshot()
+    state = _new_watch_state()
     while True:
         time.sleep(10)
         try:
-            cur_snap = _library_snapshot()
-            if cur_snap != last_snap:
-                tl_changed = cur_snap[1] != last_snap[1]
-                last_snap = cur_snap
-                rebuild_index(refresh_cloud=tl_changed)
-                sys.stderr.write(f"[vault] Detected vault/timeline/media change (refresh_cloud={tl_changed}); rebuilt index\n")
+            _watch_library_step(state)
         except Exception as exc:
             sys.stderr.write(f"[vault] library watcher error: {exc}\n")
 
@@ -3041,9 +3546,12 @@ def _get_ender_active_spool_id(mr_base: str = "") -> int | None:
 
 
 def _set_moonraker_spool_id(mr_base: str, spool_id: int | None) -> None:
+    # Moonraker's /server/spoolman/spool_id calls int(val) whenever "spool_id" is present;
+    # omit the key (empty JSON object) to clear/unload the active spool.
+    payload = {"spool_id": int(spool_id)} if spool_id is not None else {}
     req = urllib.request.Request(
         f"{mr_base.rstrip('/')}/server/spoolman/spool_id",
-        data=json.dumps({"spool_id": spool_id}).encode("utf-8"),
+        data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -3179,11 +3687,13 @@ def _fetch_spoolman_state() -> dict:
             printers_data = _spoolmansync_request("GET", "/api/printers")
             spools_data = _spoolmansync_request("GET", "/api/spools")
         except urllib.error.HTTPError as exc:
-            if exc.code != 400:  # 400 = SpoolmanSync is running but not connected yet
+            if exc.code != 400:  # 400 = SpoolmanSync running but not connected yet
                 raise
             synced = False
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            sys.stderr.write(f"[vault] SpoolmanSync unreachable, falling back to Spoolman: {exc}\n")
+            synced = False
     if not synced:
-        # No AMS, or SpoolmanSync not set up yet: read the inventory straight from Spoolman.
         printers_data = {}
         spools_data = {"spools": _spoolman_request("GET", "/api/v1/spool")}
     trays: dict[str, dict] = {}
@@ -3297,6 +3807,9 @@ def _fetch_spoolman_state() -> dict:
 
 def _startup_rebuild_and_watch() -> None:
     try:
+        removed = _cleanup_stale_uploads()
+        if removed:
+            sys.stderr.write(f"[vault] cleaned up {removed} stale upload temp file(s)\n")
         _prune_trash(TRASH_RETENTION_DAYS)
         rebuild_index()
     except Exception as exc:
@@ -3307,4 +3820,6 @@ def _startup_rebuild_and_watch() -> None:
 if __name__ == "__main__":
     threading.Thread(target=_startup_rebuild_and_watch, daemon=True).start()
     print(f"Starting Bambu Master Project Vault on 0.0.0.0:{PORT} (auto-watching Syncthing library)", flush=True)
-    ThreadingVaultServer(("0.0.0.0", PORT), VaultHandler).serve_forever()
+    _srv = ThreadingVaultServer(("0.0.0.0", PORT), VaultHandler)
+    _install_shutdown_handlers(_srv)
+    _srv.serve_forever()

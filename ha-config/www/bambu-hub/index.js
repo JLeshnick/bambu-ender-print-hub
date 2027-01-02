@@ -12,6 +12,7 @@ import { BambuAlertBannerCard } from "./cards/alert-banner.js";
 import { BambuIframeCard } from "./cards/iframe.js";
 import { BambuEnderCard } from "./cards/ender-card.js";
 import { BambuPrinterHubCard } from "./cards/printer-hub.js";
+import { BambuHardwareInventoryCard } from "./cards/hardware-inventory.js";
 
 const _idxUrl = new URL(import.meta.url);
 const _suffix = _idxUrl.searchParams.get("suffix") || window._bambuHubBoot?.suffix || "";
@@ -31,6 +32,7 @@ const _suffix = _idxUrl.searchParams.get("suffix") || window._bambuHubBoot?.suff
   ["bambu-iframe-v4", BambuIframeCard],
   ["bambu-ender-card-v4", BambuEnderCard],
   ["bambu-printer-hub-v4", BambuPrinterHubCard],
+  ["bambu-hardware-v4", BambuHardwareInventoryCard],
 ].forEach(([baseTag, cls]) => {
   const tag = `${baseTag}${_suffix}`;
   if (!customElements.get(tag)) customElements.define(tag, cls);

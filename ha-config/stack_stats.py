@@ -9,6 +9,11 @@ except ImportError:  # Windows test runner fallback
 from zoneinfo import ZoneInfo
 
 CONFIG_DIR = pathlib.Path("/config") if pathlib.Path("/config/configuration.yaml").exists() else pathlib.Path(__file__).resolve().parent
+STATE_DIR = (
+    pathlib.Path(os.environ["STATE_DIR"])
+    if os.environ.get("STATE_DIR")
+    else (pathlib.Path("/data/state") if pathlib.Path("/data/state").exists() else pathlib.Path(__file__).resolve().parent.parent / "files/state")
+)
 
 
 def load_env():
@@ -240,11 +245,18 @@ def summarize_by_printer(rows: list) -> dict:
     return out
 
 
+def _timeline_comparable_json(payload):
+    comp = {k: v for k, v in payload.items() if k != "generated_ms"}
+    return json.dumps(comp, separators=(",", ":"), sort_keys=True)
+
+
 def write_print_timeline(timeline_items, tz_name, by_printer=None, hold_lock=True):
-    www_dir = CONFIG_DIR / "www"
-    if not www_dir.exists():
-        return
-    out_path = www_dir / "print_timeline.json"
+    state_dir = pathlib.Path(STATE_DIR)
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    out_path = state_dir / "print_timeline.json"
     first_ms = min((x["start_ms"] for x in timeline_items), default=int(time.time() * 1000))
     payload = {
         "generated_ms": int(time.time() * 1000),
@@ -255,11 +267,19 @@ def write_print_timeline(timeline_items, tz_name, by_printer=None, hold_lock=Tru
     }
     if by_printer is not None:
         payload["by_printer"] = by_printer
+    new_comp = _timeline_comparable_json(payload)
     tmp_name = None
     try:
-        ctx = _timeline_lock(www_dir) if hold_lock else contextlib.nullcontext()
+        ctx = _timeline_lock(state_dir) if hold_lock else contextlib.nullcontext()
         with ctx:
-            fd, tmp_name = tempfile.mkstemp(dir=www_dir, prefix=".print_timeline.", suffix=".tmp")
+            if out_path.is_file():
+                try:
+                    existing = json.loads(out_path.read_text(encoding="utf-8"))
+                    if isinstance(existing, dict) and _timeline_comparable_json(existing) == new_comp:
+                        return False
+                except (OSError, ValueError):
+                    pass
+            fd, tmp_name = tempfile.mkstemp(dir=state_dir, prefix=".print_timeline.", suffix=".tmp")
             os.fchmod(fd, 0o644)
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
                 fh.write(json.dumps(payload, separators=(",", ":")))
@@ -267,6 +287,7 @@ def write_print_timeline(timeline_items, tz_name, by_printer=None, hold_lock=Tru
                 os.fsync(fh.fileno())
             os.replace(tmp_name, out_path)
             tmp_name = None
+            return True
     except OSError as exc:
         if tmp_name:
             try:
@@ -274,10 +295,11 @@ def write_print_timeline(timeline_items, tz_name, by_printer=None, hold_lock=Tru
             except OSError:
                 pass
         print(f"[stack_stats] failed writing {out_path}: {exc}", file=sys.stderr)
+        return False
 
 
 def fetch_prints(env):
-    tz_name = env.get("TZ", "UTC")
+    tz_name = env.get("TZ", "America/Chicago")
     tz = ZoneInfo(tz_name)
     now_local = datetime.datetime.now(tz)
 
@@ -301,8 +323,12 @@ def fetch_prints(env):
     except (OSError, urllib.error.URLError, ValueError) as exc:
         print(f"[stack_stats] failed fetching Spoolman colors: {exc}", file=sys.stderr)
 
-    www_dir = CONFIG_DIR / "www"
-    _tl_cm = _timeline_lock(www_dir) if www_dir.exists() else contextlib.nullcontext()
+    state_dir = pathlib.Path(STATE_DIR)
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    _tl_cm = _timeline_lock(state_dir) if state_dir.exists() else contextlib.nullcontext()
     _tl_cm.__enter__()
     try:
         return _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors)
@@ -331,6 +357,11 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
         else ""
     )
     _snap_sel = ", snapshot_file" if "snapshot_file" in _pcols else ""
+    _hw_sel = (
+        ", plate_id, left_nozzle_id, right_nozzle_id"
+        if {"plate_id", "left_nozzle_id", "right_nozzle_id"}.issubset(_pcols)
+        else ""
+    )
     raw_rows = conn.execute(
         "SELECT id, print_name, status, started_at, finished_at, duration, filament,"
         " filament_id," + _sp_sel + " filament_weight_g, filament_cost, bed_type, left_nozzle,"
@@ -341,8 +372,20 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
         (", printer_id" if "printer_id" in _pcols else "") +
         _snap_sel +
         _ha_log_sel +
+        _hw_sel +
         " FROM prints ORDER BY id ASC"
     ).fetchall()
+    hw_by_id = {}
+    if "hardware_items" in _tables:
+        for hr in conn.execute(
+            "SELECT id, kind, name, visual_style, accent_color FROM hardware_items"
+        ).fetchall():
+            hw_by_id[int(hr["id"])] = {
+                "kind": str(hr["kind"] or ""),
+                "name": str(hr["name"] or ""),
+                "visual_style": str(hr["visual_style"] or ""),
+                "accent_color": str(hr["accent_color"] or ""),
+            }
     ps_by_print = {}
     if _has_ps_table:
         _pscols = {r[1] for r in conn.execute("PRAGMA table_info(print_spools)").fetchall()}
@@ -428,6 +471,12 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
     rows = []
     for rr in raw_rows:
         rk = rr.keys()
+        pid_hw = rr["plate_id"] if "plate_id" in rk else None
+        lid_hw = rr["left_nozzle_id"] if "left_nozzle_id" in rk else None
+        rid_hw = rr["right_nozzle_id"] if "right_nozzle_id" in rk else None
+        p_hw = hw_by_id.get(int(pid_hw)) if pid_hw is not None else None
+        l_hw = hw_by_id.get(int(lid_hw)) if lid_hw is not None else None
+        r_hw = hw_by_id.get(int(rid_hw)) if rid_hw is not None else None
         rows.append({
             "Id": rr["id"],
             "Printer ID": _normalize_printer_id(rr["printer_id"]) if "printer_id" in rk else "x2d",
@@ -441,9 +490,14 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
             "Spool ID": rr["spool_id"] if "spool_id" in rk else "",
             "Filament Weight (g)": rr["filament_weight_g"],
             "Filament Cost ($)": rr["filament_cost"],
-            "Bed Type": rr["bed_type"],
-            "Left Nozzle": rr["left_nozzle"],
-            "Right Nozzle": rr["right_nozzle"],
+            "Bed Type": (p_hw["name"] if p_hw and p_hw["name"] else rr["bed_type"]),
+            "Plate ID": int(pid_hw) if pid_hw is not None else None,
+            "Plate Style": p_hw["visual_style"] if p_hw else "",
+            "Plate Color": p_hw["accent_color"] if p_hw else "",
+            "Left Nozzle": (l_hw["name"] if l_hw and l_hw["name"] else rr["left_nozzle"]),
+            "Right Nozzle": (r_hw["name"] if r_hw and r_hw["name"] else rr["right_nozzle"]),
+            "Left Nozzle ID": int(lid_hw) if lid_hw is not None else None,
+            "Right Nozzle ID": int(rid_hw) if rid_hw is not None else None,
             "Left Weight (g)": rr["left_weight_g"],
             "Right Weight (g)": rr["right_weight_g"],
             "Left K-Value": rr["left_k_value"] if rr["left_k_value"] != "" else None,
@@ -478,7 +532,7 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
     tl_idx = _index_timelapses(tl_dir)
     used_tls = set()
     proj_map = {}
-    proj_idx_path = CONFIG_DIR / "www/print_projects.json"
+    proj_idx_path = pathlib.Path(STATE_DIR) / "print_projects.json"
     if proj_idx_path.exists():
         try:
             raw_pm = json.loads(proj_idx_path.read_text(encoding="utf-8"))
@@ -623,6 +677,8 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
                 "colors": p_colors,
                 "left_nozzle": str(r.get("Left Nozzle") or ""),
                 "right_nozzle": str(r.get("Right Nozzle") or ""),
+                "left_nozzle_id": r.get("Left Nozzle ID"),
+                "right_nozzle_id": r.get("Right Nozzle ID"),
                 "left_k": r.get("Left K-Value"),
                 "right_k": r.get("Right K-Value"),
                 "left_flow": r.get("Left Flow Rate"),
@@ -630,6 +686,9 @@ def _fetch_prints_locked(db_path, tz, tz_name, now_local, env, fil_colors):
                 "pa_calibrated_at": r.get("PA Calibrated"),
                 "flow_cal_mode": r.get("Flow Cal Mode"),
                 "bed": str(r.get("Bed Type") or ""),
+                "plate_id": r.get("Plate ID"),
+                "plate_style": str(r.get("Plate Style") or ""),
+                "plate_color": str(r.get("Plate Color") or ""),
                 "notes": str(r.get("Notes") or ""),
                 "has_slicer": bool(r.get("Has Slicer")),
                 "has_ha_log": bool(r.get("Has HA Log")),
@@ -1188,7 +1247,7 @@ def _probe_http_ok(url, timeout=2):
 
 
 def fetch_backup(env):
-    tz = ZoneInfo(env.get("TZ", "UTC"))
+    tz = ZoneInfo(env.get("TZ", "America/Chicago"))
     status_file = CONFIG_DIR / ".last_backup_status.json"
     if status_file.exists():
         data = json.loads(status_file.read_text(encoding="utf-8"))

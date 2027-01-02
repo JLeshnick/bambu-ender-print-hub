@@ -552,7 +552,7 @@ export class BambuEnderCard extends BambuBaseCard {
   }
 
   _openSpoolPicker(anchorEl, snap, spools) {
-    if (snap.kind === "printing" || snap.kind === "paused") {
+    if (snap.kind === "printing") {
       showToast("Ender S1+ spool swaps are blocked while a print is active", { type: "error" });
       return;
     }
@@ -825,7 +825,7 @@ export class BambuEnderCard extends BambuBaseCard {
       this._disarmCancel();
       acts.innerHTML = `
         ${canFwRestart
-          ? `<button type="button" class="pill-btn accent" id="ec-fw-restart" title="Reconnect Klipper MCU after powering Ender back on">FW Restart</button>`
+          ? `<button type="button" class="pill-btn accent" id="ec-fw-restart" data-tip="Reconnect Klipper MCU after powering Ender back on">FW Restart</button>`
           : (snap.kind === "paused"
             ? `<button type="button" class="pill-btn accent" data-ec-btn="resume_print" ${canResume ? "" : "disabled"}>Resume</button>`
             : `<button type="button" class="pill-btn" data-ec-btn="pause_print" ${canPause ? "" : "disabled"}>Pause</button>`)}

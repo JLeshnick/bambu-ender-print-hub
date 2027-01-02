@@ -490,7 +490,7 @@ def _resolve_snapshot_spool_id(snapshot: dict, env: dict, allow_live_fallback: b
 
 
 def _legacy_run_key_for_snapshot(snapshot: dict, rec: dict, env: dict) -> str:
-    tz = ZoneInfo(env.get("TZ", "UTC"))
+    tz = ZoneInfo(env.get("TZ", "America/Chicago"))
     ps = (snapshot.get("status") or {}).get("print_stats") or {}
     hist = snapshot.get("history_job") or {}
     meta = snapshot.get("metadata") or {}
@@ -508,7 +508,7 @@ def _legacy_run_key_for_snapshot(snapshot: dict, rec: dict, env: dict) -> str:
 
 
 def _build_record(snapshot: dict, spool: dict | None, status_override: str | None, env: dict) -> tuple[dict, list[dict]]:
-    tz = ZoneInfo(env.get("TZ", "UTC"))
+    tz = ZoneInfo(env.get("TZ", "America/Chicago"))
     now = datetime.datetime.now(tz)
     ps = (snapshot.get("status") or {}).get("print_stats") or {}
     hist = snapshot.get("history_job") or {}
@@ -658,12 +658,12 @@ def insert_ender_print(
     db_path: pathlib.Path,
     rec: dict,
     spool_rows: list[dict],
-    tz_name: str = "UTC",
+    tz_name: str = "America/Chicago",
     legacy_run_key: str = "",
 ) -> tuple[int, bool]:
     """Insert print row idempotently by run_key (or legacy SHA1 run_key); returns (print_id, inserted_bool)."""
     ps = _load_prints_schema()
-    tz = ZoneInfo(tz_name or "UTC")
+    tz = ZoneInfo(tz_name or "America/Chicago")
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.closing(sqlite3.connect(str(db_path), timeout=30)) as conn:
         ps.ensure_schema(conn)
@@ -682,6 +682,13 @@ def insert_ender_print(
         if existing:
             return int(existing[0]), False
         with conn:
+            inst_hw = ps.resolve_installed_hardware(conn, PRINTER_ID)
+            plate_id = inst_hw["plate"][0] if "plate" in inst_hw else None
+            bed_val = inst_hw["plate"][1] if "plate" in inst_hw else rec["bed_type"]
+            noz_id = inst_hw["nozzle"][0] if "nozzle" in inst_hw else None
+            noz_val = inst_hw["nozzle"][1] if "nozzle" in inst_hw else rec["left_nozzle"]
+            rec["bed_type"] = bed_val
+            rec["left_nozzle"] = noz_val
             cur = conn.execute(
                 """
                 INSERT INTO prints (
@@ -689,16 +696,18 @@ def insert_ender_print(
                     filament, filament_id, spool_id, filament_weight_g, filament_cost,
                     bed_type, left_nozzle, right_nozzle, left_weight_g, right_weight_g,
                     left_k_value, right_k_value, tags, notes, slicer_settings, raw_telemetry,
-                    cover_file, snapshot_file, run_key, created_at, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    cover_file, snapshot_file, run_key, created_at, updated_at,
+                    plate_id, left_nozzle_id
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     rec["printer_id"], rec["print_name"], rec["status"], rec["started_at"], rec["finished_at"],
                     rec["duration"], rec["filament"], rec["filament_id"], rec["spool_id"],
-                    rec["filament_weight_g"], rec["filament_cost"], rec["bed_type"], rec["left_nozzle"],
+                    rec["filament_weight_g"], rec["filament_cost"], bed_val, noz_val,
                     rec["right_nozzle"], rec["left_weight_g"], rec["right_weight_g"], rec["left_k_value"],
                     rec["right_k_value"], rec["tags"], rec["notes"], rec["slicer_settings"], rec["raw_telemetry"],
                     rec["cover_file"], rec["snapshot_file"], rec["run_key"], rec["created_at"], rec["updated_at"],
+                    plate_id, noz_id,
                 ),
             )
             pid = int(cur.lastrowid)
@@ -770,7 +779,7 @@ def insert_ender_print(
 
 def log_pause(db_path: pathlib.Path, action: str, snapshot: dict | None = None, reason: str = "", env: dict | None = None) -> dict:
     env = env or load_env()
-    tz = ZoneInfo(env.get("TZ", "UTC"))
+    tz = ZoneInfo(env.get("TZ", "America/Chicago"))
     now = datetime.datetime.now(tz)
     stamp = now.isoformat(timespec="seconds")
     ps = _load_prints_schema()
@@ -997,7 +1006,7 @@ def reconcile_history_jobs(
             results.append({"job_id": jid, "run_key": rec["run_key"], "status": rec["status"], "dry_run": True})
             continue
         pid, inserted = insert_ender_print(
-            db_path, rec, spool_rows, tz_name=env.get("TZ", "UTC"), legacy_run_key=legacy_rk
+            db_path, rec, spool_rows, tz_name=env.get("TZ", "America/Chicago"), legacy_run_key=legacy_rk
         )
         if inserted:
             cover = _save_thumbnail_cover(snap, pid)
@@ -1148,7 +1157,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     pid, inserted = insert_ender_print(
-        db_path, rec, spool_rows, tz_name=env.get("TZ", "UTC"), legacy_run_key=legacy_rk
+        db_path, rec, spool_rows, tz_name=env.get("TZ", "America/Chicago"), legacy_run_key=legacy_rk
     )
     cover_path = None
     if inserted:

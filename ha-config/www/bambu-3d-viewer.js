@@ -1,5 +1,5 @@
 /* OrcaSlicer-Style Browser-GPU 3D (.3mf Prepare) & Shaded Volumetric G-Code Previewer
- * Runs 100% client-side via self-hosted Three.js + fflate — zero CPU/RAM load on print-pi.
+ * Runs 100% client-side via self-hosted Three.js + fflate — zero CPU/RAM load on the Pi.
  */
 import * as THREE from "/local/vendor/three/three.module.min.js";
 import { OrbitControls } from "/local/vendor/three/OrbitControls.js";
@@ -483,12 +483,20 @@ function parseGcodeToGeometry(text, filamentRgbList, initialColorMode = "filamen
   const parsed = simplifyGcodeSegments(rawParsed, MAX_VOLUMETRIC_SEGS);
   const { segs, layerSegEnds, layerZ, gcodePaletteHex, bounds, layerHeight, lineWidth, filamentNozzleMap, originalSegs, simplified, mergeTol } = parsed;
   const usedNozzlesSet = new Set();
+  const usedToolsSet = new Set();
   for (let i = 0; i < segs.length; i++) {
     usedNozzlesSet.add(_resolveNozzleIdx(segs[i][7], filamentNozzleMap));
+    usedToolsSet.add(segs[i][7]);
   }
   const usedNozzles = Array.from(usedNozzlesSet).sort((a, b) => a - b);
+  const isMultiColor = usedToolsSet.size > 1 && gcodePaletteHex.length > 1;
 
-  const baseFilCols = (filamentRgbList && filamentRgbList.length && (filamentRgbList.length === 1 || filamentRgbList.length >= gcodePaletteHex.length))
+  // Never let a 1-color live active_tray hint override a multi-color sliced G-code palette.
+  const useProvidedPalette = Boolean(
+    filamentRgbList && filamentRgbList.length &&
+    (isMultiColor ? filamentRgbList.length >= gcodePaletteHex.length : (filamentRgbList.length === 1 || filamentRgbList.length >= gcodePaletteHex.length))
+  );
+  const baseFilCols = useProvidedPalette
     ? filamentRgbList
     : (gcodePaletteHex.length ? gcodePaletteHex.map(hexToRgb01) : [[0.0, 0.68, 0.26]]);
   const filCols = liftDark ? baseFilCols.map(liftDarkRgbForDarkTheme) : baseFilCols;
@@ -564,6 +572,7 @@ function parseGcodeToGeometry(text, filamentRgbList, initialColorMode = "filamen
       simplified,
       mergeTol,
       paletteHex: gcodePaletteHex,
+      isMultiColor,
     };
   }
 
@@ -596,6 +605,7 @@ function parseGcodeToGeometry(text, filamentRgbList, initialColorMode = "filamen
     simplified,
     mergeTol,
     paletteHex: gcodePaletteHex,
+    isMultiColor,
   };
 }
 
@@ -670,6 +680,7 @@ export function mountBambu3DViewer(containerEl, opts) {
     filamentColors = [],
     currentLayer = 0,
     openSelectMenu = null,
+    onLayerChange = null,
   } = opts;
 
   const filHexList = (filamentColors && filamentColors.length) ? filamentColors : [defaultColorHex || "#00AE42"];
@@ -778,8 +789,12 @@ export function mountBambu3DViewer(containerEl, opts) {
       <div id="v3-scrubber" style="display:none;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 10px;background:${T.barBg};border-top:1px solid ${T.barBd};font-size:11px;font-variant-numeric:tabular-nums;z-index:3;">
         <button type="button" id="v3-play" style="appearance:none;background:${T.playBg};color:${T.playFg};border:1px solid rgba(0,174,66,0.45);border-radius:3px;height:24px;padding:0 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;">▶ Play</button>
         <span id="v3-layer-lbl" style="color:${T.text};font-weight:700;min-width:92px;white-space:nowrap;">Layer 0 / 0</span>
-        <input type="range" id="v3-slider" min="1" max="1" value="1" style="flex:1 1 120px;min-width:80px;accent-color:#00AE42;cursor:pointer;" />
+        <div style="position:relative;flex:1 1 120px;min-width:80px;display:flex;align-items:center;">
+          <input type="range" id="v3-slider" min="1" max="1" value="1" style="width:100%;accent-color:#00AE42;cursor:pointer;margin:0;" />
+          <div id="v3-live-mark" data-tip="Current live layer" style="display:none;position:absolute;top:-4px;bottom:-4px;width:2px;background:#36E875;border-radius:1px;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,0.45);transition:width 0.12s ease, opacity 0.12s ease;"></div>
+        </div>
         <span id="v3-z-lbl" style="color:${T.muted};min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;">Z 0.0 mm</span>
+        ${isLive ? `<button type="button" id="v3-sync-live" style="appearance:none;background:${T.playBg};color:${T.playFg};border:1px solid rgba(0,174,66,0.45);border-radius:3px;height:24px;padding:0 8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;flex-shrink:0;">● Live</button>` : ""}
       </div>
     </div>
   `;
@@ -798,6 +813,11 @@ export function mountBambu3DViewer(containerEl, opts) {
   const layerLbl = containerEl.querySelector("#v3-layer-lbl");
   const zLbl = containerEl.querySelector("#v3-z-lbl");
   const playBtn = containerEl.querySelector("#v3-play");
+  const liveMarkEl = containerEl.querySelector("#v3-live-mark");
+  const syncLiveBtn = containerEl.querySelector("#v3-sync-live");
+  let liveLayer = (isLive && Number(currentLayer) > 0) ? Math.round(Number(currentLayer)) : 0;
+  let currentViewLayer = 1;
+  let liveMarkerGroup = null;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(T.sceneBg);
@@ -1006,7 +1026,11 @@ export function mountBambu3DViewer(containerEl, opts) {
       : "";
     if (gcodeColorMode === "filament") {
       const pal = gcodeParsed?.paletteHex || [];
-      const showHexes = (filHexList.length && (filHexList.length === 1 || filHexList.length >= pal.length))
+      const isMulti = Boolean(gcodeParsed?.isMultiColor);
+      const useProvided = Boolean(
+        filHexList.length && (isMulti ? filHexList.length >= pal.length : (filHexList.length === 1 || filHexList.length >= pal.length))
+      );
+      const showHexes = useProvided
         ? filHexList
         : (pal.length ? pal : ["#00AE42"]);
       legendEl.innerHTML = showHexes.slice(0, 6).map((hx, i) =>
@@ -1031,19 +1055,142 @@ export function mountBambu3DViewer(containerEl, opts) {
     }
   };
 
+  const disposeLiveMarker = () => {
+    if (!liveMarkerGroup) return;
+    scene.remove(liveMarkerGroup);
+    liveMarkerGroup.traverse?.((ch) => {
+      ch.geometry?.dispose?.();
+      if (ch.material) {
+        if (Array.isArray(ch.material)) ch.material.forEach((m) => m.dispose?.());
+        else ch.material.dispose?.();
+      }
+    });
+    liveMarkerGroup = null;
+  };
+
+  const buildLiveMarker = (bounds) => {
+    disposeLiveMarker();
+    if (!isLive || !bounds) return;
+    const pad = 3.0;
+    const x0 = bounds.minX - pad;
+    const x1 = bounds.maxX + pad;
+    const z0 = -bounds.maxY - pad;
+    const z1 = -bounds.minY + pad;
+    const w = Math.max(8, x1 - x0);
+    const d = Math.max(8, z1 - z0);
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+
+    const grp = new THREE.Group();
+    const planeGeo = new THREE.PlaneGeometry(w, d);
+    planeGeo.rotateX(-Math.PI / 2);
+    const planeMat = new THREE.MeshBasicMaterial({
+      color: 0x36e875,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const plane = new THREE.Mesh(planeGeo, planeMat);
+    plane.position.set(cx, 0, cz);
+    grp.add(plane);
+
+    const ringPts = [
+      new THREE.Vector3(x0, 0.05, z0),
+      new THREE.Vector3(x1, 0.05, z0),
+      new THREE.Vector3(x1, 0.05, z1),
+      new THREE.Vector3(x0, 0.05, z1),
+    ];
+    const ringGeo = new THREE.BufferGeometry().setFromPoints(ringPts);
+    const ringMat = new THREE.LineBasicMaterial({ color: 0x36e875, transparent: true, opacity: 0.95 });
+    const ring = new THREE.LineLoop(ringGeo, ringMat);
+    grp.add(ring);
+
+    grp.visible = false;
+    scene.add(grp);
+    liveMarkerGroup = grp;
+  };
+
+  const syncLiveUi = () => {
+    if (!isLive || !gcodeParsed) return;
+    const tot = gcodeParsed.layerEnds.length;
+    const clampedLive = liveLayer > 0 ? Math.max(1, Math.min(tot, liveLayer)) : 0;
+    const offLive = clampedLive > 0 && currentViewLayer !== clampedLive;
+    if (liveMarkEl) {
+      if (clampedLive > 0 && tot > 1) {
+        const pct = ((clampedLive - 1) / (tot - 1)) * 100;
+        const onLive = currentViewLayer === clampedLive;
+        liveMarkEl.style.display = "block";
+        liveMarkEl.style.left = `calc(${pct.toFixed(2)}% - ${onLive ? 2 : 1}px)`;
+        liveMarkEl.style.width = onLive ? "4px" : "2px";
+        liveMarkEl.style.boxShadow = onLive ? "0 0 0 2px rgba(54,232,117,0.35), 0 0 0 1px rgba(0,0,0,0.5)" : "0 0 0 1px rgba(0,0,0,0.45)";
+        liveMarkEl.setAttribute("data-tip", onLive ? `Locked to current live layer (L${clampedLive})` : `Current live layer: L${clampedLive}`);
+      } else {
+        liveMarkEl.style.display = "none";
+      }
+    }
+    if (syncLiveBtn) {
+      syncLiveBtn.textContent = clampedLive > 0 ? `● Live L${clampedLive}` : "● Live";
+      syncLiveBtn.disabled = !clampedLive || !offLive;
+      syncLiveBtn.style.opacity = offLive ? "1" : "0.58";
+      syncLiveBtn.style.cursor = offLive ? "pointer" : "default";
+      syncLiveBtn.setAttribute("data-tip", offLive ? `Jump back to current live layer (L${clampedLive})` : "Viewing the current live layer");
+    }
+    if (liveMarkerGroup) {
+      const liveZ = clampedLive > 0 ? (gcodeParsed.layerZ[clampedLive - 1] ?? 0) : 0;
+      liveMarkerGroup.position.y = liveZ;
+      liveMarkerGroup.visible = offLive;
+    }
+    layerLbl.textContent = offLive
+      ? `Layer ${currentViewLayer} / ${tot} (Live ${clampedLive})`
+      : `Layer ${currentViewLayer} / ${tot}`;
+  };
+
   const setLayer = (layerNum) => {
     if (!gcodeParsed || !activeGcodeObj) return;
     const tot = gcodeParsed.layerEnds.length;
     const clamped = Math.max(1, Math.min(tot, layerNum));
+    currentViewLayer = clamped;
     sliderEl.value = String(clamped);
     activeGcodeObj.geometry.setDrawRange(0, gcodeParsed.layerEnds[clamped - 1] || 0);
     const zVal = gcodeParsed.layerZ[clamped - 1] ?? 0;
-    layerLbl.textContent = `Layer ${clamped} / ${tot}`;
     zLbl.textContent = `Z ${Number(zVal).toFixed(2)} mm`;
+    if (isLive) syncLiveUi();
+    else layerLbl.textContent = `Layer ${clamped} / ${tot}`;
+    if (typeof onLayerChange === "function" && isLive) {
+      const clampedLive = liveLayer > 0 ? Math.max(1, Math.min(tot, liveLayer)) : clamped;
+      onLayerChange({
+        layer: clamped,
+        totalLayers: tot,
+        liveLayer: clampedLive,
+        zMm: Number(zVal) || 0,
+        isLiveLayer: clamped === clampedLive,
+        pct: tot > 0 ? Math.min(100, Math.max(0, Math.round((clamped / tot) * 100))) : 0,
+      });
+    }
     requestRender(2);
   };
 
-  sliderEl.addEventListener("input", () => { stopPlay(); setLayer(parseInt(sliderEl.value, 10)); });
+  sliderEl.addEventListener("input", () => {
+    stopPlay();
+    let target = parseInt(sliderEl.value, 10);
+    // Magnetic detent: lock firmly onto the live layer tick mark when scrubbing across it.
+    if (isLive && gcodeParsed && liveLayer > 0) {
+      const tot = gcodeParsed.layerEnds.length;
+      const clampedLive = Math.max(1, Math.min(tot, liveLayer));
+      const snapRadius = Math.max(3, Math.round(tot * 0.022));
+      if (Math.abs(target - clampedLive) <= snapRadius) {
+        target = clampedLive;
+        sliderEl.value = String(clampedLive);
+      }
+    }
+    setLayer(target);
+  });
+  syncLiveBtn?.addEventListener("click", () => {
+    if (!gcodeParsed || !liveLayer) return;
+    stopPlay();
+    setLayer(liveLayer);
+  });
 
   playBtn.addEventListener("click", () => {
     if (!gcodeParsed) return;
@@ -1259,6 +1406,8 @@ export function mountBambu3DViewer(containerEl, opts) {
     const ac = new AbortController();
     activeAbort = ac;
     clearSceneObj();
+    disposeLiveMarker();
+    if (typeof onLayerChange === "function" && isLive) onLayerChange(null);
     scrubEl.style.display = "none";
     legendEl.style.display = "none";
     colBtn.style.display = "none";
@@ -1271,7 +1420,7 @@ export function mountBambu3DViewer(containerEl, opts) {
       let buf = (last3mfBuf && last3mfKind === kind) ? last3mfBuf : null;
       if (!buf) {
         const sep = qs ? "&" : "?";
-        const res = await fetch(`${vaultBase}/api/raw3mf/${pidPath}${qs}${sep}kind=${kind}`, { headers: authHeaders, signal: ac.signal });
+        const res = await fetch(`${vaultBase}/api/raw3mf/${pidPath}${qs}${sep}kind=${kind}`, { headers: authHeaders, signal: ac.signal, cache: isLive ? "no-store" : "default" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         buf = await res.arrayBuffer();
         if (disposed || mySeq !== loadSeq) return;
@@ -1305,7 +1454,7 @@ export function mountBambu3DViewer(containerEl, opts) {
     overlay.style.display = "flex";
     overlay.textContent = "Streaming gzipped G-code to browser GPU…";
     try {
-      const res = await fetch(`${vaultBase}/api/rawgcode/${pidPath}${qs}`, { headers: authHeaders, signal: ac.signal });
+      const res = await fetch(`${vaultBase}/api/rawgcode/${pidPath}${qs}`, { headers: authHeaders, signal: ac.signal, cache: isLive ? "no-store" : "default" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       if (disposed || mySeq !== loadSeq) return;
@@ -1345,7 +1494,9 @@ export function mountBambu3DViewer(containerEl, opts) {
       const totLayers = gcodeParsed.layerEnds.length;
       sliderEl.min = "1";
       sliderEl.max = String(Math.max(1, totLayers));
-      const startLayer = (isLive && currentLayer > 0) ? Math.min(currentLayer, totLayers) : totLayers;
+      if (isLive && liveLayer > 0) liveLayer = Math.min(liveLayer, totLayers);
+      buildLiveMarker(gcodeParsed.bounds);
+      const startLayer = (isLive && liveLayer > 0) ? liveLayer : totLayers;
       setLayer(startLayer);
 
       const b = gcodeParsed.bounds;
@@ -1368,7 +1519,7 @@ export function mountBambu3DViewer(containerEl, opts) {
 
   (async () => {
     try {
-      const res = await fetch(`${vaultBase}/api/viewer-meta/${pidPath}${qs}`, { headers: authHeaders });
+      const res = await fetch(`${vaultBase}/api/viewer-meta/${pidPath}${qs}`, { headers: authHeaders, cache: isLive ? "no-store" : "default" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const meta = await res.json();
       if (disposed) return;
@@ -1415,12 +1566,14 @@ export function mountBambu3DViewer(containerEl, opts) {
     }
   })();
 
-  return () => {
+  const cleanup = () => {
     disposed = true;
     abortActiveLoad();
     stopPlay();
     cancelAnimationFrame(rafId);
     ro.disconnect();
+    if (typeof onLayerChange === "function" && isLive) onLayerChange(null);
+    disposeLiveMarker();
     clearSceneObj();
     scene.traverse?.((ch) => {
       if (ch.geometry) ch.geometry.dispose();
@@ -1433,4 +1586,25 @@ export function mountBambu3DViewer(containerEl, opts) {
     renderer.dispose();
     if (typeof renderer.forceContextLoss === "function") renderer.forceContextLoss();
   };
+  cleanup.setLiveLayer = (nextLayer) => {
+    if (disposed || !isLive) return;
+    const n = Math.round(Number(nextLayer) || 0);
+    if (n <= 0 || n === liveLayer) return;
+    const prevLive = liveLayer;
+    const wasAtLive = prevLive > 0 && currentViewLayer === prevLive;
+    liveLayer = n;
+    if (gcodeParsed && activeGcodeObj) {
+      if (wasAtLive && !playTimer) setLayer(Math.min(n, gcodeParsed.layerEnds.length));
+      else {
+        syncLiveUi();
+        requestRender(2);
+      }
+    }
+  };
+  cleanup.jumpToLive = () => {
+    if (disposed || !isLive || !gcodeParsed || !liveLayer) return;
+    stopPlay();
+    setLayer(Math.min(liveLayer, gcodeParsed.layerEnds.length));
+  };
+  return cleanup;
 }

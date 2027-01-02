@@ -12,7 +12,7 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
-  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
   ".jpg": "image/jpeg",
 };
 
@@ -563,18 +563,20 @@ try {
     if (!modal) { ams._hass = origHass; return { ok: false, reason: "camera modal did not open" }; }
     const unavail = modal.querySelector("#cm-unavail");
     const feedImg = modal.querySelector("img.bh-cam-feed");
-    const badge = modal.querySelector("#cm-hdr-badge")?.textContent?.trim();
+    const hdrTitle = modal.querySelector("#cm-hdr-title")?.textContent?.trim();
+    const tabCam = modal.querySelector("#cm-tab-cam");
+    const tab3d = modal.querySelector("#cm-tab-3d");
     const pill = modal.querySelector("#cm-live-txt")?.textContent?.trim();
     const retry = modal.querySelector("#cm-stage-retry");
     const ok = Boolean(
       unavail && getComputedStyle(unavail).display !== "none" &&
       /unavailable/i.test(unavail.textContent || "") &&
       feedImg && feedImg.classList.contains("is-hidden") &&
-      badge === "CAM UNAVAILABLE" && pill === "UNAVAILABLE" && retry
+      hdrTitle && tabCam && tab3d && pill === "UNAVAILABLE" && retry
     );
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     ams._hass = origHass;
-    return { ok, badge, pill, imgHidden: feedImg?.classList.contains("is-hidden") };
+    return { ok, hdrTitle, pill, imgHidden: feedImg?.classList.contains("is-hidden") };
   });
   if (!camCheck.ok) throw new Error("Camera unavailable fallback check failed: " + JSON.stringify(camCheck));
 

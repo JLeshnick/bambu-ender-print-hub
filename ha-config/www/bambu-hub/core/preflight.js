@@ -157,14 +157,14 @@ export function computePreflight(hass, prefix, opts = {}) {
 export function preflightPillsHtml(pf, escHtml) {
   const esc = typeof escHtml === "function" ? escHtml : (s) => String(s);
   const head = pf.printing
-    ? `<span class="badge info" title="Pre-flight is evaluated when the printer is idle">PRE-FLIGHT · PRINTING</span>`
+    ? `<span class="badge info" data-tip="Pre-flight is evaluated when the printer is idle">PRE-FLIGHT · PRINTING</span>`
     : (pf.ready
-      ? `<span class="badge live" title="Bed clear, door closed, nozzles matched, AMS synced">PRE-FLIGHT READY</span>`
-      : `<span class="badge warn" title="${esc(pf.checks.filter((c) => c.ok !== true).map((c) => c.detail).join(" · "))}">PRE-FLIGHT ${pf.blocking ? `${pf.blocking} BLOCKER${pf.blocking > 1 ? "S" : ""}` : "CHECK"}</span>`);
+      ? `<span class="badge live" data-tip="Bed clear, door closed, nozzles matched, AMS synced">PRE-FLIGHT READY</span>`
+      : `<span class="badge warn" data-tip="${esc(pf.checks.filter((c) => c.ok !== true).map((c) => c.detail).join(" · "))}">PRE-FLIGHT ${pf.blocking ? `${pf.blocking} BLOCKER${pf.blocking > 1 ? "S" : ""}` : "CHECK"}</span>`);
   const pills = pf.printing ? "" : pf.checks.map((c) => {
     const cls = c.ok === true ? "" : (c.ok === false ? "warn" : "");
     const mark = c.ok === true ? "✓" : (c.ok === false ? "✕" : "?");
-    return `<span class="badge ${cls}" data-pf="${esc(c.key)}" title="${esc(c.detail)}" style="${c.ok === null ? "opacity:0.7;" : ""}">${mark} ${esc(c.label)}</span>`;
+    return `<span class="badge ${cls}" data-pf="${esc(c.key)}" data-tip="${esc(c.detail)}" style="${c.ok === null ? "opacity:0.7;" : ""}">${mark} ${esc(c.label)}</span>`;
   }).join("");
   return head + pills;
 }

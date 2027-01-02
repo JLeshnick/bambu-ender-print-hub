@@ -140,6 +140,17 @@ export class BambuTelemetryExplorer extends BambuBaseCard {
     this._ro.observe(this._root);
   }
 
+  _buildFetchKey(sMs, eMs) {
+    return `${sMs}_${Math.floor(eMs / 30000)}_${this._showTargets}_${this._showFans}_${this._printerFilter || "all"}`;
+  }
+
+  _isLiveWindow(sMs, eMs, now = Date.now()) {
+    // Treat preset ranges AND date-picker "Today" (which contains `now`) as live;
+    // windows that have already ended (past dates, zoomed old prints) never refetch.
+    if (this._customZoom) return eMs >= now - 60000;
+    return sMs <= now && eMs >= now - 60000;
+  }
+
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
@@ -147,9 +158,9 @@ export class BambuTelemetryExplorer extends BambuBaseCard {
     syncThemeClass(this.shadowRoot?.querySelector("ha-card"), hass);
     this._updateLiveBanner();
     const [sMs, eMs] = this._getWindowBounds();
-    const key = `${sMs}_${Math.floor(eMs / 10000)}_${this._showTargets}_${this._showFans}`;
+    const key = this._buildFetchKey(sMs, eMs);
     const now = Date.now();
-    const isLiveWindow = !this._customZoom && this._rangeKey !== "date" && eMs >= now - 60000;
+    const isLiveWindow = this._isLiveWindow(sMs, eMs, now);
     if (first || (key !== this._lastFetchKey && !isLiveWindow) || (now - this._lastFetchAt > 15000 && isLiveWindow)) {
       this._fetchData();
     }
@@ -684,7 +695,7 @@ export class BambuTelemetryExplorer extends BambuBaseCard {
       const [startMs, endMs] = this._getWindowBounds();
       const queryEndMs = Math.min(endMs, Date.now());
       const spanMs = Math.max(60000, queryEndMs - startMs);
-      this._lastFetchKey = `${startMs}_${Math.floor(endMs / 30000)}_${this._showTargets}_${this._showFans}`;
+      this._lastFetchKey = this._buildFetchKey(startMs, endMs);
       this._lastFetchAt = Date.now();
 
       const defs = this._getSeriesDefs();
@@ -796,7 +807,7 @@ export class BambuTelemetryExplorer extends BambuBaseCard {
     this._paneMeta = {};
     this._renderSvgPane("thermals", defs.thermals, startMs, endMs, { dualAxis: this._mergeAms, showPrintTrack: true, fixedMin: IS_CELSIUS ? 10 : 50, leftMin: IS_CELSIUS ? 10 : 50, rightMin: 0, rightMax: 60, leftUnit: TEMP_UNIT, rightUnit: "%", rightColor: "#22D3EE" });
     if (!this._compact) {
-      if (!this._mergeAms) this._renderSvgPane("ams", defs.ams, startMs, endMs, { dualAxis: true, showPrintTrack: true, showDrying: true, leftMin: 0, leftMax: 50, rightMin: IS_CELSIUS ? 15 : 60, rightMax: IS_CELSIUS ? 55 : 130 });
+      if (!this._mergeAms) this._renderSvgPane("ams", defs.ams, startMs, endMs, { dualAxis: true, showPrintTrack: true, showDrying: true, leftMin: 0, leftMax: 50, rightMin: 60, rightMax: 130 });
       if (this._showFans) this._renderSvgPane("fans", defs.fans, startMs, endMs, { dualAxis: false, showPrintTrack: false, fixedMin: 0, fixedMax: 100 });
     }
     this._updateHoverElements();

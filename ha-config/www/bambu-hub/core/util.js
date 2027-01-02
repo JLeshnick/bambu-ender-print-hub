@@ -1,7 +1,8 @@
+import { SITE, TEMP_UNIT } from "./site-config.js";
 import { readEnderSnapshot } from "./ender-state.js";
 import { readX2dSnapshot } from "./x2d-state.js";
-import { SITE, TEMP_UNIT } from "./site-config.js";
 export const PREFIX_DEFAULT = SITE.bambuPrefix;
+export const AMS_TEMP_F_SWITCH_MS = 1796955690000;
 export const _HOST = window.location.hostname || "localhost";
 export const IS_TS_HTTPS = window.location.protocol === "https:" && window.location.hostname.endsWith(".ts.net");
 export function getServiceUrl(lanPort, tsHttpsPort) {
@@ -23,7 +24,7 @@ export function evaluateStackAlerts(hass, prefix = PREFIX_DEFAULT) {
     alerts.push({
       level: "warn",
       title: "NO BACKUP YET",
-      detail: "Run ./backup-3dprints.sh once on the Pi, then schedule it (setup guide, step 7).",
+      detail: "Run ./backup-3dprints.sh once on the Pi to initialize backup status.",
       nav: "system",
       navLabel: "System Tab ↗",
     });
@@ -180,8 +181,12 @@ export function renderAlertBannerHtml(alerts, light = false) {
 }
 export const RAINBOW_PALETTE = ["#EC4899", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6"];
 export const DEFAULT_TAG_PRESETS = [
-  { name: "Personal", color: "#C084FC" },
-  { name: "Gift", color: "#FDBA74" },
+  { name: "Engineering", color: "#38BDF8" },
+  { name: "Functional", color: "#34D399" },
+  { name: "Workshop", color: "#F59E0B" },
+  { name: "Prototype", color: "#A78BFA" },
+  { name: "Household", color: "#2DD4BF" },
+  { name: "Gift", color: "#F472B6" },
 ];
 export const TAG_FALLBACK_COLORS = ["#C084FC", "#FDBA74", "#38BDF8", "#34D399", "#F472B6"];
 
@@ -786,6 +791,7 @@ export function openCustomSelectMenu(anchorEl, options, currentVal, onSelect) {
     const val = String(typeof opt === "string" ? opt : (opt.value ?? ""));
     const lbl = typeof opt === "string" ? (opt || "—") : opt.label;
     const sub = typeof opt === "object" && opt.sublabel ? String(opt.sublabel) : "";
+    const iconHtml = typeof opt === "object" && opt.iconHtml ? String(opt.iconHtml) : "";
     const presetMatch = getTagPresets().find((t) => t.name.toLowerCase() === val.toLowerCase());
     const rawCol = typeof opt === "object" && opt.color ? opt.color : (presetMatch ? presetMatch.color : "");
     const swatchCol = typeof opt === "object" && opt.swatch ? opt.swatch : (rawCol && normHex(rawCol) ? rawCol : "");
@@ -802,7 +808,12 @@ export function openCustomSelectMenu(anchorEl, options, currentVal, onSelect) {
     chk.style.cssText = "width:14px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;";
     if (active) chk.innerHTML = mdiIcon("mdi:check", 14);
     mainLine.appendChild(chk);
-    if (swatchCol && !["#D8DFE8", "#EEF2F6", "#9AA3B0", "#8B939F"].includes(normHex(swatchCol))) {
+    if (iconHtml) {
+      const ic = document.createElement("span");
+      ic.style.cssText = "display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;";
+      ic.innerHTML = iconHtml;
+      mainLine.appendChild(ic);
+    } else if (swatchCol && !["#D8DFE8", "#EEF2F6", "#9AA3B0", "#8B939F"].includes(normHex(swatchCol))) {
       const sw = document.createElement("span");
       sw.style.cssText = `width:9px;height:9px;border-radius:2px;flex-shrink:0;background:${swatchCol};border:1px solid ${swBorder};`;
       mainLine.appendChild(sw);
@@ -1047,6 +1058,44 @@ export function renderSlicerSettingsHtml(rawText) {
 }
 
 
+export function formatBedType(raw) {
+  const s = String(raw || "").trim();
+  if (!s || ["unknown", "unavailable", "none", "—"].includes(s.toLowerCase())) return "";
+  const map = {
+    textured_plate: "Textured PEI Plate",
+    textured_pei_plate: "Textured PEI Plate",
+    smooth_plate: "Smooth PEI Plate",
+    smooth_pei_plate: "Smooth PEI Plate",
+    high_temp_plate: "Smooth PEI / High Temp",
+    cool_plate: "Cool Plate",
+    supertack_plate: "Cool Plate SuperTack",
+    engineering_plate: "Engineering Plate",
+    pei_plate: "PEI Plate",
+  };
+  const key = s.toLowerCase().replace(/\s+/g, "_");
+  if (map[key]) return map[key];
+  return s.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export function getLiveBedType(hass, prefix) {
+  const st = (suf) => hass?.states?.[`sensor.${prefix}_${suf}`]?.state;
+  for (const suf of ["active_bed_type", "print_bed_type", "bed_type"]) {
+    const v = String(st(suf) || "").trim();
+    if (v && !["unknown", "unavailable", "none"].includes(v.toLowerCase())) return v;
+  }
+  return "";
+}
+
+function fmtNozSensor(sizeRaw, typeRaw) {
+  const sz = String(sizeRaw || "").trim();
+  if (!sz || ["unknown", "unavailable", "none"].includes(sz.toLowerCase())) return "";
+  const ty = String(typeRaw || "").trim();
+  const cleanTy = ty && !["unknown", "unavailable", "none"].includes(ty.toLowerCase())
+    ? ty.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+    : "";
+  return `${sz.endsWith("mm") ? sz : `${sz}mm`}${cleanTy ? ` ${cleanTy}` : ""}`;
+}
+
 export function extractLivePrint(hass, prefix) {
   if (!hass || !hass.states) return null;
   const st = (suf) => hass.states[`sensor.${prefix}_${suf}`];
@@ -1076,6 +1125,85 @@ export function extractLivePrint(hass, prefix) {
   const trayObj = st("active_tray");
   const trayColor = normHex(trayObj?.attributes?.color) || "#00C84D";
   const trayName = trayObj?.attributes?.name || trayObj?.state || "";
+  const bedRaw = getLiveBedType(hass, prefix);
+  const bedLabel = formatBedType(bedRaw);
+  const leftNozSensor = fmtNozSensor(st("left_nozzle_size")?.state, st("left_nozzle_type")?.state);
+  const rightNozSensor = fmtNozSensor(st("right_nozzle_size")?.state, st("right_nozzle_type")?.state);
+
+  // Collect all filament colors & tray keys used in the active print (for multicolor live swimlane + modal enrichment)
+  const liveColors = [];
+  const liveFilNames = [];
+  const liveTrays = [];
+  const pwAttrs = st("print_weight")?.attributes || {};
+  const trayMap = [
+    ["tray 1", "ams_1_tray_1", "tray_1", "left"],
+    ["tray 2", "ams_1_tray_2", "tray_2", "left"],
+    ["tray 3", "ams_1_tray_3", "tray_3", "left"],
+    ["tray 4", "ams_1_tray_4", "tray_4", "left"],
+    ["external spool 2", "externalspool2_external_spool", "external_2", "right"],
+    ["external 2", "externalspool2_external_spool", "external_2", "right"],
+    ["externalspool2", "externalspool2_external_spool", "external_2", "right"],
+    ["external spool", "externalspool_external_spool", "external_1", "left"],
+  ];
+  const seenSlots = new Set();
+  for (const [k, v] of Object.entries(pwAttrs)) {
+    const g = parseFloat(v);
+    if (!Number.isFinite(g) || g <= 0) continue;
+    const kl = String(k || "").toLowerCase();
+    for (const [needle, suf, slotKey, extruder] of trayMap) {
+      if (kl.includes(needle) && !seenSlots.has(suf)) {
+        seenSlots.add(suf);
+        const tEnt = st(suf);
+        const cHex = normHex(tEnt?.attributes?.color);
+        if (cHex) liveColors.push(cHex);
+        const nm = tEnt?.attributes?.name || tEnt?.state || "";
+        const validNm = nm && !["none", "empty", "unknown", "unavailable"].includes(String(nm).toLowerCase()) ? nm : "";
+        if (validNm) liveFilNames.push(validNm);
+        liveTrays.push({ slot_key: slotKey, extruder, grams: g, color: cHex || "", name: validNm });
+        break;
+      }
+    }
+  }
+  if (!liveTrays.length) {
+    const amsMap = st("task_name")?.attributes?.ams_mapping;
+    if (Array.isArray(amsMap)) {
+      for (const m of amsMap) {
+        if (m && typeof m === "object") {
+          const amsIdx = parseInt(m.ams, 10);
+          const tIdx = parseInt(m.tray, 10);
+          if (Number.isFinite(amsIdx) && amsIdx >= 0 && amsIdx < 16 && Number.isFinite(tIdx) && tIdx >= 0 && tIdx < 4) {
+            const slotKey = `tray_${tIdx + 1}`;
+            const suf = `ams_1_${slotKey}`;
+            if (!seenSlots.has(suf)) {
+              seenSlots.add(suf);
+              const tEnt = st(suf);
+              const cHex = normHex(tEnt?.attributes?.color);
+              const nm = tEnt?.attributes?.name || tEnt?.state || "";
+              const validNm = nm && !["none", "empty", "unknown", "unavailable"].includes(String(nm).toLowerCase()) ? nm : "";
+              if (cHex) liveColors.push(cHex);
+              if (validNm) liveFilNames.push(validNm);
+              liveTrays.push({ slot_key: slotKey, extruder: "left", grams: 0, color: cHex || "", name: validNm });
+            }
+          }
+        }
+      }
+    }
+  }
+  if (!liveTrays.length && trayObj?.attributes) {
+    const amsIdx = parseInt(trayObj.attributes.ams_index, 10);
+    const tIdx = parseInt(trayObj.attributes.tray_index, 10);
+    if (actNoz === "RIGHT") {
+      liveTrays.push({ slot_key: "external_2", extruder: "right", grams: weightG, color: trayColor, name: trayName });
+    } else if (Number.isFinite(amsIdx) && amsIdx >= 0 && amsIdx < 16 && Number.isFinite(tIdx) && tIdx >= 0 && tIdx < 4) {
+      liveTrays.push({ slot_key: `tray_${tIdx + 1}`, extruder: "left", grams: weightG, color: trayColor, name: trayName });
+    } else if (amsIdx === 255) {
+      liveTrays.push({ slot_key: "external_1", extruder: "left", grams: weightG, color: trayColor, name: trayName });
+    }
+  }
+  if (!liveColors.length) liveColors.push(trayColor);
+  const liveFilamentLabel = liveFilNames.length > 1
+    ? liveFilNames.join(", ")
+    : (trayName && trayName !== "none" ? trayName : (liveFilNames[0] || ""));
 
   return {
     id: "LIVE",
@@ -1095,9 +1223,17 @@ export function extractLivePrint(hass, prefix) {
     duration: fmtDurMs(now - startMs),
     weight_g: weightG,
     activeNozzle: actNoz,
-    filament: trayName && trayName !== "none" ? trayName : "",
-    color: trayColor,
-    colors: [trayColor],
+    bed_raw: bedRaw,
+    bed: bedLabel || "—",
+    left_nozzle: leftNozSensor,
+    right_nozzle: rightNozSensor,
+    left_g: liveTrays.filter((t) => t.extruder === "left").reduce((a, t) => a + (Number(t.grams) || 0), 0) || (actNoz !== "RIGHT" ? weightG : 0),
+    right_g: liveTrays.filter((t) => t.extruder === "right").reduce((a, t) => a + (Number(t.grams) || 0), 0) || (actNoz === "RIGHT" ? weightG : 0),
+    liveTrays,
+    trayColor,
+    filament: liveFilamentLabel,
+    color: liveColors[0] || trayColor,
+    colors: liveColors,
     gcode_file: gFile,
     print_type: pType,
     origin_label: fmtOriginLabel(pType),
@@ -1160,8 +1296,8 @@ export function getTelemetrySeriesDefs(prefix) {
 
 export function getEnderTelemetrySeriesDefs(enderPrefix = "ender_s1_plus", hass = null) {
   const e = enderPrefix || "ender_s1_plus";
-  const nozU = hass?.states?.[`sensor.${e}_extruder_temperature`]?.attributes?.unit_of_measurement || TEMP_UNIT;
-  const bedU = hass?.states?.[`sensor.${e}_bed_temperature`]?.attributes?.unit_of_measurement || TEMP_UNIT;
+    const nozU = hass?.states?.[`sensor.${e}_extruder_temperature`]?.attributes?.unit_of_measurement || TEMP_UNIT;
+    const bedU = hass?.states?.[`sensor.${e}_bed_temperature`]?.attributes?.unit_of_measurement || TEMP_UNIT;
   return {
     thermals: [
       { id: `sensor.${e}_extruder_temperature`, targetId: `number.${e}_extruder_target`, name: "S1+ Nozzle", color: "#60A5FA", unit: nozU },
@@ -1183,7 +1319,7 @@ export function getCombinedTelemetrySeriesDefs(prefix, enderPrefix = "ender_s1_p
   const e = getEnderTelemetrySeriesDefs(enderPrefix);
   return {
     thermals: [...x.thermals, ...e.thermals],
-    // Keep left axis pure temperature (X2D AMS Temp) and right axis pure % (AMS Humidity + S1+ MCU/RAM)
+    // Keep left axis pure °F (X2D AMS Temp) and right axis pure % (AMS Humidity + S1+ MCU/RAM)
     ams: [...x.ams, ...e.ams.map((s) => ({ ...s, axis: "right" }))],
     fans: [...x.fans, ...e.fans],
   };

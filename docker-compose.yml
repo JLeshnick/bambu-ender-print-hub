@@ -24,12 +24,14 @@ services:
       PRINTERS: ${PRINTERS:-bambu,ender}
       PRINTER_PREFIX: ${PRINTER_PREFIX:-}
       PRINTS_DB_PATH: /data/db/prints.db
+      STATE_DIR: /data/state
       HA_PUBLIC_URL: ${HA_PUBLIC_URL:-}
       ENDER_MOONRAKER_URL: ${ENDER_MOONRAKER_URL:-}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
     volumes:
       - ./ha-config:/config
       - ./files/db:/data/db
+      - ./files/state:/data/state
       - ./files/snapshots:/config/www/snapshots
       - ./files/timelapses:/media/timelapses
       - ./files/.x2d-3mf-cache:/media/.x2d-3mf-cache:ro
@@ -86,6 +88,7 @@ services:
       PROJECTS_DIR: /data/projects
       ARCHIVED_DIR: /data/printed-3mf
       PRINTS_DB_PATH: /data/db/prints.db
+      STATE_DIR: /data/state
       WWW_DIR: /www
       HA_STORAGE_DIR: /ha-storage
       HA_API_URL: http://127.0.0.1:8123/api/
@@ -96,6 +99,7 @@ services:
     volumes:
       - ./vault:/app:ro
       - ./files/db:/data/db
+      - ./files/state:/data/state
       - ./files/projects:/data/projects
       - ./files/printed-3mf:/data/printed-3mf
       - ./ha-config/www:/www

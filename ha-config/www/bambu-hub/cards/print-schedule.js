@@ -208,9 +208,9 @@ export class BambuPrintSchedule extends BambuBaseCard {
     const statsUpd = hass?.states?.["sensor.x2d_print_log_stats"]?.last_updated || "";
     const statsChanged = Boolean(statsUpd && this._lastStatsUpd && statsUpd !== this._lastStatsUpd);
     if (statsUpd) this._lastStatsUpd = statsUpd;
-    if (statsChanged || now - this._lastLoad > 8000) {
+    if (!this._lastLoad || statsChanged) {
       this._lastLoad = now;
-      loadPrintTimeline(statsChanged).then((tl) => {
+      loadPrintTimeline(statsChanged, hass).then((tl) => {
         this._prints = tl.prints || [];
         this._tlVersion = Number(tl.generated_ms || 0) || (this._tlVersion + 1);
         this._render(statsChanged);

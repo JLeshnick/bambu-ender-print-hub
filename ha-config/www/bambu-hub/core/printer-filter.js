@@ -131,7 +131,7 @@ export function printerFilterPillsHtml(activeFilter = getPrinterFilter(), opts =
     const isSel = opt.id === active;
     const cls = isSel ? "bh-pf-pill is-active" : "bh-pf-pill";
     const lbl = customLabels?.[opt.id] ? String(customLabels[opt.id]) : opt.label;
-    return `<button type="button" class="${cls}" data-printer-filter="${opt.id}" aria-pressed="${isSel}" title="${opt.fullLabel}">${lbl}</button>`;
+    return `<button type="button" class="${cls}" data-printer-filter="${opt.id}" aria-pressed="${isSel}" data-tip="${opt.fullLabel}">${lbl}</button>`;
   }).join("");
   return `<div class="bh-pf-group" role="group" aria-label="${ariaLabel}">${btns}</div>`;
 }
