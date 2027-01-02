@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Add a few sample spools (including engineering materials) to Spoolman for the clean-install test."""
 import json
-import sys
 import urllib.request
 
-BASE = f"http://{sys.argv[1]}:7912/api/v1"
+BASE = "http://127.0.0.1:7912/api/v1"
 
 
 def post(path, body):
